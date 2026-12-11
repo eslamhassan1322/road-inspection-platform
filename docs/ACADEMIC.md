@@ -241,10 +241,10 @@ and left off the map, never placed by guesswork.
 
 ## 13. Web Application Implementation
 
-Sixteen pages are in the navigation: Dashboard, Map and location, Road condition
-index, Road trends, Roads and segments, Review, Labelling (Egyptian set), Survey mode,
-New inspection, Camera snapshot, Video (optional), History, Reports, Threshold
-trade-off, Model card and About. A seventeenth page, Live camera, is written but hidden behind a flag because its
+Seventeen pages are in the navigation: Dashboard, Map and location, Road condition
+index, Road trends, Roads and segments, Review, Risk alerts, Labelling (Egyptian set),
+Survey mode, New inspection, Camera snapshot, Video (optional), History, Reports,
+Threshold trade-off, Model card and About. An eighteenth page, Live camera, is written but hidden behind a flag because its
 component does not render in this Streamlit version; that is recorded in the testing
 report rather than presented as a working feature.
 
@@ -371,6 +371,26 @@ anybody fixed anything, which is why the trends page reports "not detected in th
 latest inspection" and only the review page's confirm-repair action sets a defect to
 repaired, recording who said so. This distinction is the difference between a system
 that reports what it saw and a system that quietly asserts work was done.
+
+## 13f. Risk alerts, and the claim they deliberately do not make
+
+An alert turns a measurement into something a supervisor can act on: it names a place,
+carries a severity and a priority, and moves through four statuses - Pending, Under
+Review, Action Required, Resolved. Every move is appended to `alert_events` with the
+name of the person who made it, and a change without a name is refused, because an
+alert marked Resolved by nobody is not a record of anything.
+
+The claim it does not make is the important design decision. This project has no crash
+data, no traffic counts and no exposure measures, so it cannot say that a defect raises
+the risk of an accident, and the page says so in its own words. An alert means "this
+stretch needs attention before the others", which is a maintenance judgement derived
+from the severity and priority rules, both of which are documented and both of which
+are project assumptions rather than civil-engineering standards.
+
+Alerts are also not created automatically. `alert_candidates()` computes the
+high-severity records at a place with no open alert, and a person presses the button
+that raises one. A register that fills itself with machine-written obligations is a
+register nobody trusts.
 
 ## 14. Results and Discussion
 

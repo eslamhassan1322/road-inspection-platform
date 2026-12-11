@@ -50,6 +50,7 @@ from app import (  # noqa: E402
     labelling_page,
     map_page,
     quality,
+    alerts_page,
     rci_page,
     review_page,
     roads_page,
@@ -1242,6 +1243,24 @@ def page_review() -> None:
 
 
 # ---------------------------------------------------------------------------
+# page: risk alerts
+# ---------------------------------------------------------------------------
+
+def page_alerts() -> None:
+    """Show the maintenance alert register and move alerts between statuses."""
+    page_header(
+        "Risk alerts",
+        "Maintenance priorities at a place, with four statuses and a history of who moved each one.",
+    )
+    notice(
+        "An alert is a maintenance priority, not a prediction of accidents. This project does not measure crashes, "
+        "traffic or collision risk, and nothing here claims that a defect causes one. The four statuses are Pending, "
+        "Under Review, Action Required and Resolved."
+    )
+    alerts_page.render()
+
+
+# ---------------------------------------------------------------------------
 # page: video (optional extra)
 # ---------------------------------------------------------------------------
 
@@ -1878,6 +1897,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         pages.insert(3, "Road trends")
         pages.insert(4, "Roads and segments")
         pages.insert(5, "Review")
+        pages.insert(6, "Risk alerts")
         pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
@@ -1940,6 +1960,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Risk alerts":
+        page_alerts()
     elif page == "Review":
         page_review()
     elif page == "Roads and segments":

@@ -129,6 +129,35 @@ CREATE TABLE IF NOT EXISTS reviews (
     note          TEXT
 );
 
+-- Risk alerts. An alert is a maintenance priority raised against a place and a
+-- severity, with four statuses and an append-only status history. It is not a
+-- prediction of accidents and nothing in this schema claims one.
+CREATE TABLE IF NOT EXISTS alerts (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    location_key         TEXT NOT NULL,
+    location_display     TEXT,
+    class_code           TEXT,
+    severity_level       TEXT NOT NULL,
+    priority_score       REAL,
+    status               TEXT NOT NULL DEFAULT 'Pending'
+                         CHECK (status IN ('Pending', 'Under Review', 'Action Required', 'Resolved')),
+    title                TEXT,
+    detail               TEXT,
+    source_inspection_id INTEGER,
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alert_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id   INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+    from_status TEXT,
+    to_status  TEXT NOT NULL,
+    changed_by TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    note       TEXT
+);
+
 -- A survey is one pass along one road: several photos, analysed together, with
 -- one summary. The inspections keep their own records; the survey only groups
 -- them, so deleting a survey never loses an inspection.
@@ -1443,6 +1472,143 @@ def verified_training_rows(db_path: Path | str | None = None) -> list[dict]:
             JOIN inspections i ON i.id = d.inspection_id
             WHERE r.status = 'confirmed' AND r.reviewer IS NOT NULL AND TRIM(r.reviewer) <> ''
             ORDER BY r.reviewed_at
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------------------------
+# risk alerts: a maintenance priority with a status, and a history of it
+# ---------------------------------------------------------------------------
+
+ALERT_STATUSES = ("Pending", "Under Review", "Action Required", "Resolved")
+
+
+def create_alert(
+    location_key: str,
+    severity_level: str,
+    location_display: str | None = None,
+    class_code: str | None = None,
+    priority_score: float | None = None,
+    title: str | None = None,
+    detail: str | None = None,
+    source_inspection_id: int | None = None,
+    created_by: str = "system",
+    db_path: Path | str | None = None,
+) -> int:
+    """Raise an alert at a place, starting in Pending, and log its creation."""
+    with connect(db_path) as connection:
+        now = _now()
+        cursor = connection.execute(
+            """
+            INSERT INTO alerts (location_key, location_display, class_code, severity_level, priority_score,
+                                status, title, detail, source_inspection_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?)
+            """,
+            (
+                location_key,
+                location_display,
+                class_code,
+                severity_level,
+                priority_score,
+                title,
+                detail,
+                source_inspection_id,
+                now,
+                now,
+            ),
+        )
+        alert_id = int(cursor.lastrowid)
+        connection.execute(
+            "INSERT INTO alert_events (alert_id, from_status, to_status, changed_by, changed_at, note) "
+            "VALUES (?, NULL, 'Pending', ?, ?, ?)",
+            (alert_id, (created_by or "system").strip(), now, "alert raised"),
+        )
+        return alert_id
+
+
+def update_alert_status(
+    alert_id: int,
+    status: str,
+    changed_by: str,
+    note: str | None = None,
+    db_path: Path | str | None = None,
+) -> None:
+    """Move an alert to another status, appending to its history.
+
+    A status change without a person's name is refused: an alert that moved to
+    "Resolved" with nobody's name against it is not an audit trail.
+    """
+    if status not in ALERT_STATUSES:
+        raise ValueError(f"Status must be one of {', '.join(ALERT_STATUSES)}.")
+    if not (changed_by or "").strip():
+        raise ValueError("A status change needs the name of the person making it.")
+    with connect(db_path) as connection:
+        row = connection.execute("SELECT * FROM alerts WHERE id = ?", (int(alert_id),)).fetchone()
+        if row is None:
+            raise ValueError("That alert does not exist.")
+        now = _now()
+        connection.execute(
+            "UPDATE alerts SET status = ?, updated_at = ? WHERE id = ?", (status, now, int(alert_id))
+        )
+        connection.execute(
+            "INSERT INTO alert_events (alert_id, from_status, to_status, changed_by, changed_at, note) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (int(alert_id), row["status"], status, changed_by.strip(), now, (note or "").strip() or None),
+        )
+
+
+def list_alerts(status: str | None = None, limit: int = 200, db_path: Path | str | None = None) -> list[dict]:
+    """Alerts, newest first, optionally filtered by status."""
+    with connect(db_path) as connection:
+        if status:
+            rows = connection.execute(
+                "SELECT * FROM alerts WHERE status = ? ORDER BY id DESC LIMIT ?", (status, int(limit))
+            ).fetchall()
+        else:
+            rows = connection.execute("SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def alert_events(alert_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """The status history of one alert, oldest first."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM alert_events WHERE alert_id = ? ORDER BY id", (int(alert_id),)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def alert_counts(db_path: Path | str | None = None) -> dict:
+    """How many alerts sit in each status."""
+    with connect(db_path) as connection:
+        rows = connection.execute("SELECT status, COUNT(*) AS count FROM alerts GROUP BY status").fetchall()
+    counts = {status: 0 for status in ALERT_STATUSES}
+    for row in rows:
+        counts[row["status"]] = int(row["count"])
+    return counts
+
+
+def alert_candidates(db_path: Path | str | None = None) -> list[dict]:
+    """High-severity inspections at a place that has no open alert yet.
+
+    Candidates are suggestions, not alerts: somebody presses the button that raises
+    them, so the register never fills itself with things nobody agreed to.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT i.id, i.report_reference, i.created_at, i.location, i.location_key,
+                   i.severity_level, i.severity_score, i.priority_score, i.detection_count
+            FROM inspections i
+            WHERE i.severity_level = 'High'
+              AND NOT EXISTS (
+                  SELECT 1 FROM alerts a
+                  WHERE a.location_key = COALESCE(i.location_key, '')
+                    AND a.status <> 'Resolved'
+              )
+            ORDER BY i.severity_score DESC, i.id DESC
+            LIMIT 50
             """
         ).fetchall()
     return [dict(row) for row in rows]
