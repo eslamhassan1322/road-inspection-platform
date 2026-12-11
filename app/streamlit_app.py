@@ -1664,7 +1664,15 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         detector = load_detector(weights_override or None, imgsz, None if device_label == "auto" else device_label)
         status = detector.status()
         if status["available"]:
-            st.success(tr("Model ready") if status["loaded"] else tr("Weights found"))
+            if status.get("is_smoke"):
+                st.warning("Smoke-test weights")
+                st.caption(
+                    "One epoch on synthetic images, loaded because no trained checkpoint was found. Detections from "
+                    "these weights check the wiring, not the model. Drop the trained best.pt into weights/ to replace "
+                    "them."
+                )
+            else:
+                st.success(tr("Model ready") if status["loaded"] else tr("Weights found"))
             st.caption(Path(status["weights_path"]).name if status["weights_path"] else "")
         else:
             st.warning(tr("Inference unavailable"))

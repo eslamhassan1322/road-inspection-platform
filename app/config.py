@@ -19,14 +19,19 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # this folder by default, so a fresh training run needs no configuration here.
 DEFAULT_WEIGHTS = REPO_ROOT / "runs" / "train" / "road_damage" / "weights" / "best.pt"
 
-# Extra places the app looks for weights before giving up. The smoke run and an
-# evaluation run both leave a best.pt behind, and a student who trained with
-# --smoke should not have to hunt for the path.
+# Extra places the app looks for weights before giving up, in priority order. A
+# finished training run always wins: drop the Kaggle best.pt into weights/ and the
+# app loads it with no code change.
 WEIGHTS_SEARCH_PATHS = [
     DEFAULT_WEIGHTS,
-    REPO_ROOT / "runs" / "smoke" / "smoke_run" / "weights" / "best.pt",
     REPO_ROOT / "weights" / "best.pt",
+    REPO_ROOT / "models" / "best.pt",
 ]
+
+# The smoke run's checkpoint is a wiring check on synthetic images: one epoch, a
+# handful of fake photos. It is used only when nothing else exists, and the
+# interface says so, because its detections are not a result of this project.
+SMOKE_WEIGHTS = REPO_ROOT / "runs" / "smoke" / "smoke_run" / "weights" / "best.pt"
 
 # SQLite database file. It lives under data/ so it is covered by the same
 # .gitignore rule as the datasets: inspection history is the user's data, not

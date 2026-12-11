@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.config import DEFAULT_CONF, DEFAULT_IMGSZ, DEFAULT_IOU, WEIGHTS_SEARCH_PATHS
+from app.config import DEFAULT_CONF, DEFAULT_IMGSZ, DEFAULT_IOU, REPO_ROOT, SMOKE_WEIGHTS, WEIGHTS_SEARCH_PATHS
 
 
 class ModelUnavailable(RuntimeError):
@@ -78,9 +78,24 @@ def find_weights(explicit_path: str | Path | None = None) -> Path | None:
     if explicit_path:
         candidate = Path(explicit_path)
         return candidate if candidate.is_file() else None
+
     for candidate in WEIGHTS_SEARCH_PATHS:
         if Path(candidate).is_file():
             return Path(candidate)
+
+    # A training run started without the documented output folder still counts:
+    # the newest best.pt anywhere under runs/ wins, except the smoke run, which is
+    # tried last because it must never outrank a real run.
+    candidates = [
+        path
+        for path in Path(REPO_ROOT).glob("runs/**/weights/best.pt")
+        if path.resolve() != Path(SMOKE_WEIGHTS).resolve()
+    ]
+    if candidates:
+        return max(candidates, key=lambda path: path.stat().st_mtime)
+
+    if Path(SMOKE_WEIGHTS).is_file():
+        return Path(SMOKE_WEIGHTS)
     return None
 
 
@@ -129,16 +144,18 @@ class DamageDetector:
             reason = (
                 "No trained weights were found. Train a model first "
                 "(python train/train_yolo.py --config configs/kaggle.yaml), or copy a best.pt into "
-                "runs/train/road_damage/weights/, then reload this page."
+                "weights/best.pt or runs/train/road_damage/weights/, then reload this page."
             )
         elif self.load_error:
             reason = f"The weights file could not be loaded: {self.load_error}"
         else:
             reason = "Model ready."
 
+        is_smoke = bool(weights) and Path(weights).resolve() == Path(SMOKE_WEIGHTS).resolve()
         return {
             "available": available,
             "reason": reason,
+            "is_smoke": is_smoke,
             "weights_path": str(weights) if weights else None,
             "loaded": self._model is not None,
             "class_names": dict(self._names),
