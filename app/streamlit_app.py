@@ -520,7 +520,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                     ]
                 )
                 st.bar_chart(frame, x="Category", y="Detections", height=260)
-                with st.expander("View this chart as a table"):
+                with st.expander(tr("View this chart as a table")):
                     st.dataframe(frame, hide_index=True, width="stretch")
             else:
                 muted("No detections have been stored yet.")
@@ -533,7 +533,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
             ]
             severity_frame = pd.DataFrame(severity_rows)
             st.bar_chart(severity_frame, x="Severity", y="Inspections", height=260)
-            with st.expander("View this chart as a table"):
+            with st.expander(tr("View this chart as a table")):
                 st.dataframe(severity_frame, hide_index=True, width="stretch")
 
         st.markdown("#### " + tr("Inspections over time"))
@@ -542,7 +542,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                 columns={"day": "Date", "inspections": "Inspections", "detections": "Detections"}
             )
             st.line_chart(day_frame, x="Date", y="Inspections", height=240)
-            with st.expander("View this chart as a table"):
+            with st.expander(tr("View this chart as a table")):
                 st.dataframe(day_frame, hide_index=True, width="stretch")
 
         st.markdown("#### " + tr("Recent inspections"))

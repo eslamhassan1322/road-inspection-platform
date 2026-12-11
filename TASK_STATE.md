@@ -55,11 +55,14 @@ model behind them is the one-epoch smoke checkpoint, so the numbers mean nothing
 ## Queue for the next round (approved, not built)
 
 4. **Arabic and English UI** with a toggle. UI strings only; the documentation is
-   not machine-translated. *Implemented: `app/i18n.py`, a language selector in
-   the sidebar, translated navigation, page headings, controls and the main
-   messages, plus an RTL stylesheet. Not verified in a browser yet - the
-   automated check could not operate the language selector - so treat the Arabic
-   view as untested until someone looks at it.*
+   not machine-translated. *Done and verified in the browser:
+   `app/i18n.py`, a language selector in the sidebar, and an RTL stylesheet. The
+   Arabic view was opened and inspected: navigation, page heading, metric labels,
+   model controls and the dashboard headings all render in Arabic with a
+   right-to-left layout, and switching back to English works. Coverage is
+   deliberately partial - chart axis titles, expander labels, longer body
+   paragraphs and the documentation stay English - and a missing translation
+   falls back to English rather than showing a key.*
 5. **Survey mode.** Upload a folder of photos of one road, get a ranked list by
    priority. Must reuse `app.inference`, `app.severity` and the priority logic,
    not re-implement them.
