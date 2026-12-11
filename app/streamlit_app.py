@@ -49,6 +49,7 @@ from app import (  # noqa: E402
     labelling,
     labelling_page,
     map_page,
+    quality,
     rci_page,
     reports,
     severity,
@@ -759,6 +760,23 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
             st.error(error)
         else:
             st.image(image, caption=f"Uploaded image: {uploaded.name}, {image.width} by {image.height} pixels.", width="stretch")
+            report = quality.assess(image)
+            if report["ok"]:
+                st.caption("Photo quality: usable. " + quality.summary_line(report))
+            else:
+                st.warning(
+                    "**This photo may not be suitable for a reliable result.**\n\n"
+                    + "\n".join(f"- {message}" for message in report["messages"])
+                    + "\n\nThe analysis still runs if you press the button, because you may have no better photo, "
+                    "but treat the result with that in mind."
+                )
+                thresholds = report["thresholds"]
+                st.caption(
+                    f"Measured: {quality.summary_line(report)}. Thresholds used by this project: sharpness at least "
+                    f"{thresholds['min_sharpness']:.0f}, brightness between {thresholds['min_brightness']:.0f} and "
+                    f"{thresholds['max_brightness']:.0f}, glare under {thresholds['max_glare_fraction']:.0%}, shorter "
+                    f"side at least {thresholds['min_short_side']} px."
+                )
 
     details_left, details_right = st.columns(2)
     with details_left:
@@ -946,6 +964,7 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
             except Exception as exc:  # noqa: BLE001 - shown to the user, never swallowed
                 failures.append((item.name, str(exc)))
                 continue
+            result["quality"] = quality.summary_line(quality.assess(image))
             rows.append(result)
         progress.progress(1.0, text="Done.")
         st.session_state["survey_batch"] = rows
@@ -967,6 +986,7 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
                     "defects": len(item["detections"]),
                     "severity": item["assessment"].level,
                     "priority": item["priority"]["priority_score"],
+                    "photo quality": item.get("quality", ""),
                 }
                 for item in batch
             ],

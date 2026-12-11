@@ -120,6 +120,28 @@ model behind them is the one-epoch smoke checkpoint, so the numbers mean nothing
    tests pass, and its `.pt` path runs through the detector that was fixed for the
    channel swap.
 
+
+## Status against docs/ROADMAP.md
+
+The roadmap is the working specification. This table is the honest status of each
+item as of the last commit; the rule is that a feature is not done because code
+exists for it.
+
+| Phase | Item | Status | Evidence |
+| --- | --- | --- | --- |
+| 0 | Channel-order fix | Tested | `tests/test_inference_channels.py`; browser run matched a direct library call exactly |
+| 0 | Desktop merged | Tested | `pytest desktop/tests` 17 passed, 1 skipped; window never opened here |
+| 0 | Web application | Verified | Every page opened in a browser, screenshots in the testing report |
+| 0 | Real training and evaluation | Not Started | No real weights exist, so no real metric exists |
+| 0 | Android verified, PT/TFLite parity | Not Started | Android lives with another agent; no TFLite export |
+| 1 | GPS and GIS | Tested | Map, density grid, districts, GeoJSON, provenance table; unit tests for parsing, validation, grid and export |
+| 1 | Road Condition Index | Tested | `tests/test_rci.py`; page browser-tested |
+| 1 | Image quality assessment | Tested | `tests/test_quality.py`; browser test showed the blur warning with its measured numbers |
+| 1 | Historical monitoring | Not Started | Before/after linking exists; the condition-over-time view does not |
+| 1 | Human-in-the-loop review | Not Started | - |
+| 1 | Egyptian experiments A and B | In Progress | Labelling and Egyptian evaluation exist; the experiments do not |
+| 1 | Risk alerts, uncertainty, video tracking, backup/sync | Not Started | - |
+
 ## Stage log
 
 ### Stage 8 - Integration and testing (done)
