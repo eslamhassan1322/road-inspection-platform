@@ -1,0 +1,937 @@
+"""Smart Road Inspection Platform: the Streamlit application.
+
+Run it from the repository root:
+
+    streamlit run app/streamlit_app.py
+
+The pages, in the order the sidebar shows them:
+
+* Dashboard        counts and charts built from the stored inspection records
+* New inspection   upload one image, run the model, read the result, save it
+* Video (optional) sample a video and inspect individual frames
+* History          every stored inspection, searchable, filterable, deletable
+* Reports          export CSV and PDF from the records
+* About            model status, documentation, limitations, accessibility
+
+Two rules run through the whole file:
+
+1. **Nothing is invented.** Every number on screen comes from the model or from
+   the database. When there are no records the dashboard shows zeros, and when
+   there are no weights the inspection page says so and disables the button.
+2. **The page code stays thin.** Detection lives in app/inference.py, the
+   severity rule in app/severity.py, storage in app/database.py and file
+   building in app/reports.py. This file arranges widgets and calls those.
+"""
+
+from __future__ import annotations
+
+import io
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+from PIL import Image
+
+# Run from anywhere: make the repository root importable before importing app.*
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from app import config, database, reports, severity, styles, visualise  # noqa: E402
+from app.inference import DamageDetector, ModelUnavailable, class_description  # noqa: E402
+
+st.set_page_config(
+    page_title=config.APP_TITLE,
+    page_icon="🛣️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+styles.inject(st)
+
+SEVERITY_ORDER = ["High", "Medium", "Low"]
+CLASS_ORDER = ["D00", "D10", "D20", "D40"]
+
+
+# ---------------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------------
+
+def page_header(title: str, subtitle: str) -> None:
+    """The coloured band at the top of every page."""
+    st.markdown(
+        f'<div class="rip-hero"><h1>{title}</h1><p>{subtitle}</p></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def severity_badge(level: str, score: float | None = None) -> None:
+    """Show the severity as a badge whose text carries the meaning."""
+    st.markdown(styles.severity_badge_html(level, score), unsafe_allow_html=True)
+
+
+def muted(text: str) -> None:
+    st.markdown(f'<p class="rip-muted">{text}</p>', unsafe_allow_html=True)
+
+
+def notice(text: str) -> None:
+    st.markdown(f'<div class="rip-notice">{text}</div>', unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner=False)
+def load_detector(weights_path: str | None, imgsz: int, device: str | None) -> DamageDetector:
+    """One detector per (weights, image size, device) combination.
+
+    Caching the loaded model is what makes the app usable: loading a YOLO
+    checkpoint takes seconds, and the confidence sliders must not trigger a
+    reload. The sliders are passed to ``predict`` instead.
+    """
+    return DamageDetector(weights_path=weights_path, imgsz=imgsz, device=device)
+
+
+def image_to_jpeg(image: Image.Image, max_side: int = 1280) -> bytes:
+    """Compress an image for storage, keeping the aspect ratio.
+
+    Only used when the user asks to keep the image with the record. The cap
+    keeps a phone photo from bloating the database.
+    """
+    copy = image.convert("RGB")
+    if max(copy.size) > max_side:
+        copy.thumbnail((max_side, max_side), Image.LANCZOS)
+    buffer = io.BytesIO()
+    copy.save(buffer, format="JPEG", quality=85)
+    return buffer.getvalue()
+
+
+def validate_image(uploaded) -> tuple[Image.Image | None, str | None]:
+    """Check an uploaded file and return a Pillow image, or a readable reason.
+
+    The checks are the ones a user can act on: too big, not an image, corrupt,
+    too small to analyse. Each message says what to do next, because "invalid
+    file" tells nobody anything.
+    """
+    if uploaded is None:
+        return None, "No file was uploaded."
+
+    size_mb = len(uploaded.getvalue()) / (1024 * 1024)
+    if size_mb > config.MAX_IMAGE_MB:
+        return None, (
+            f"This file is {size_mb:.1f} MB, over the {config.MAX_IMAGE_MB} MB limit. "
+            "Resize it or take the photo at a lower resolution."
+        )
+
+    suffix = Path(uploaded.name).suffix.lower().lstrip(".")
+    if suffix not in config.ALLOWED_IMAGE_TYPES:
+        allowed = ", ".join(config.ALLOWED_IMAGE_TYPES)
+        return None, f"{suffix or 'This file'} is not a supported image type. Supported types: {allowed}."
+
+    try:
+        image = Image.open(io.BytesIO(uploaded.getvalue()))
+        image.load()
+    except Exception:
+        return None, "This file could not be read as an image. It may be corrupt or renamed from another format."
+
+    if image.width < 32 or image.height < 32:
+        return None, f"This image is only {image.width}x{image.height} pixels, too small to analyse."
+
+    return image.convert("RGB"), None
+
+
+def detections_to_dataframe(detections: list[dict]) -> pd.DataFrame:
+    """The detection table shown under every result.
+
+    This table is the text alternative to the annotated image: the same boxes,
+    labels and confidences, readable by a screen reader and copyable into a
+    report.
+    """
+    if not detections:
+        return pd.DataFrame(columns=["#", "Class", "Description", "Confidence", "Box (x1, y1, x2, y2)", "Area of frame"])
+    rows = []
+    for index, item in enumerate(detections, start=1):
+        rows.append(
+            {
+                "#": index,
+                "Class": item["class_code"],
+                "Description": class_description(item["class_code"]),
+                "Confidence": f"{float(item['confidence']) * 100:.1f}%",
+                "Box (x1, y1, x2, y2)": (
+                    f"{float(item['x1']):.0f}, {float(item['y1']):.0f}, "
+                    f"{float(item['x2']):.0f}, {float(item['y2']):.0f}"
+                ),
+                "Area of frame": f"{float(item['area_ratio']) * 100:.2f}%",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def run_inspection(
+    image: Image.Image,
+    source_name: str,
+    location: str,
+    keep_image: bool,
+    detector: DamageDetector,
+    conf: float,
+    iou: float,
+    source_type: str = "image",
+    frame_index: int | None = None,
+) -> dict:
+    """Detect, assess, draw and store one frame. Returns everything to display.
+
+    This is the single path from an image to a stored record, used by both the
+    image page and the video page, so the two cannot drift apart in how they
+    compute or save a result.
+    """
+    detections = detector.predict(image, frame_index=frame_index, conf=conf, iou=iou)
+    assessment = severity.assess(detections, image.width, image.height)
+    annotated = visualise.draw_detections(image, detections)
+
+    detection_dicts = [item.as_dict(image.width, image.height) for item in detections]
+    record = {
+        "source_type": source_type,
+        "source_name": source_name,
+        "frame_index": frame_index,
+        "location": location,
+        "model_weights": str(detector.weights_path) if detector.weights_path else None,
+        "imgsz": detector.imgsz,
+        "conf_threshold": conf,
+        "iou_threshold": iou,
+        "image_width": image.width,
+        "image_height": image.height,
+        "severity_level": assessment.level,
+        "severity_score": assessment.score,
+        "severity_reasons": assessment.reasons,
+        "recommendation": assessment.recommendation,
+    }
+
+    original_bytes = annotated_bytes = None
+    if keep_image:
+        original_bytes = image_to_jpeg(image)
+        annotated_bytes = image_to_jpeg(annotated)
+
+    inspection_id = database.save_inspection(
+        record, detection_dicts, original_jpeg=original_bytes, annotated_jpeg=annotated_bytes
+    )
+    stored = database.get_inspection(inspection_id) or {}
+
+    return {
+        "inspection_id": inspection_id,
+        "report_reference": stored.get("report_reference"),
+        "created_at": stored.get("created_at"),
+        "source_name": source_name,
+        "source_type": source_type,
+        "frame_index": frame_index,
+        "location": location,
+        "detections": detection_dicts,
+        "assessment": assessment,
+        "annotated_image": annotated,
+        "alt_text": visualise.describe_image(detections, image.width, image.height),
+        "annotated_jpeg": image_to_jpeg(annotated) if not keep_image else annotated_bytes,
+        "kept_image": keep_image,
+    }
+
+
+def result_record(result: dict) -> dict:
+    """Shape a session result like a database record, for the report builders."""
+    assessment = result["assessment"]
+    return {
+        "id": result["inspection_id"],
+        "report_reference": result["report_reference"],
+        "created_at": result["created_at"],
+        "source_type": result["source_type"],
+        "source_name": result["source_name"],
+        "frame_index": result["frame_index"],
+        "location": result["location"],
+        "detections": result["detections"],
+        "severity_level": assessment.level,
+        "severity_score": assessment.score,
+        "severity_reasons": assessment.reasons,
+        "recommendation": assessment.recommendation,
+        "image_width": None,
+        "image_height": None,
+        "model_weights": None,
+        "conf_threshold": None,
+        "iou_threshold": None,
+        "imgsz": None,
+    }
+
+
+def render_result(result: dict) -> None:
+    """Show one inspection result: images, severity, table, downloads."""
+    assessment = result["assessment"]
+    st.markdown(f"### Inspection {result['report_reference']} saved to history")
+    muted(
+        f"Recorded at {result['created_at']} for {result['source_name']}"
+        + (f" at {result['location']}" if result.get("location") else " with no location given")
+        + ". Images are kept only if you asked to keep them."
+    )
+
+    left, right = st.columns([1.35, 1])
+    with left:
+        st.image(
+            result["annotated_image"],
+            caption=result["alt_text"],
+            width="stretch",
+        )
+        muted("Alt text, identical to the description above the table: " + result["alt_text"])
+    with right:
+        severity_badge(assessment.level, assessment.score)
+        st.markdown("**Why this level**")
+        for reason in assessment.reasons:
+            st.markdown(f"- {reason}")
+        st.markdown("**Suggested next step**")
+        st.write(assessment.recommendation)
+        muted(
+            "This is an AI-assisted preliminary indicator produced by a documented rule "
+            "(app/severity.py), not a certified engineering assessment."
+        )
+
+    st.markdown("#### Detected damage")
+    table = detections_to_dataframe(result["detections"])
+    st.dataframe(table, hide_index=True, width="stretch")
+    if table.empty:
+        st.info("The model found no damage above the confidence threshold in this frame.")
+
+    # Legend as text, so the classes present are readable without colour.
+    legend = visualise.legend_rows_from_dicts(result["detections"])
+    if legend:
+        st.markdown(
+            "Classes present: "
+            + ", ".join(
+                f"**{row['class_code']}** {row['class_name']} ({row['count']})" for row in legend
+            )
+        )
+
+    st.markdown("#### Download")
+    record = result_record(result)
+    columns = st.columns(3)
+    with columns[0]:
+        st.download_button(
+            "PDF report",
+            data=reports.build_pdf(record, result.get("annotated_jpeg")),
+            file_name=f"{result['report_reference'] or 'inspection'}.pdf",
+            mime="application/pdf",
+            key=f"pdf-{result['inspection_id']}",
+        )
+    with columns[1]:
+        st.download_button(
+            "CSV of detections",
+            data=reports.build_csv([record]),
+            file_name=f"{result['report_reference'] or 'inspection'}.csv",
+            mime="text/csv",
+            key=f"csv-{result['inspection_id']}",
+        )
+    with columns[2]:
+        st.download_button(
+            "JSON record",
+            data=reports.build_json([record]),
+            file_name=f"{result['report_reference'] or 'inspection'}.json",
+            mime="application/json",
+            key=f"json-{result['inspection_id']}",
+        )
+
+
+# ---------------------------------------------------------------------------
+# page: dashboard
+# ---------------------------------------------------------------------------
+
+def page_dashboard(detector: DamageDetector, status: dict) -> None:
+    """Counts and charts, all computed from the inspection table."""
+    page_header("Dashboard", "Every figure on this page is computed from the stored inspection records.")
+
+    summary = database.summary()
+    columns = st.columns(4)
+    columns[0].metric("Inspections", summary["inspections"], help="Analysed images and video frames saved in the database.")
+    columns[1].metric("Detected defects", summary["detections"], help="Total boxes stored across all inspections.")
+    columns[2].metric("High-severity inspections", summary["high_severity"], help="Records whose rule-based severity is High.")
+    columns[3].metric("Average severity score", f'{summary["avg_severity"]:.1f}/100', help="Mean of the stored severity scores.")
+
+    if summary["inspections"] == 0:
+        st.info(
+            "There are no inspections yet, so the charts are empty rather than filled with example data. "
+            "Open **New inspection** to analyse an image, or run the smoke test described in the README."
+        )
+    else:
+        left, right = st.columns(2)
+
+        with left:
+            st.markdown("#### Damage category distribution")
+            if summary["per_class"]:
+                frame = pd.DataFrame(
+                    [
+                        {
+                            "Category": row["class_code"],
+                            "Description": class_description(row["class_code"]),
+                            "Detections": row["count"],
+                        }
+                        for row in summary["per_class"]
+                    ]
+                )
+                st.bar_chart(frame, x="Category", y="Detections", height=260)
+                with st.expander("View this chart as a table"):
+                    st.dataframe(frame, hide_index=True, width="stretch")
+            else:
+                muted("No detections have been stored yet.")
+
+        with right:
+            st.markdown("#### Severity distribution")
+            severity_rows = [
+                {"Severity": level, "Inspections": summary["per_severity"].get(level, 0)}
+                for level in SEVERITY_ORDER
+            ]
+            severity_frame = pd.DataFrame(severity_rows)
+            st.bar_chart(severity_frame, x="Severity", y="Inspections", height=260)
+            with st.expander("View this chart as a table"):
+                st.dataframe(severity_frame, hide_index=True, width="stretch")
+
+        st.markdown("#### Inspections over time")
+        if summary["per_day"]:
+            day_frame = pd.DataFrame(summary["per_day"]).rename(
+                columns={"day": "Date", "inspections": "Inspections", "detections": "Detections"}
+            )
+            st.line_chart(day_frame, x="Date", y="Inspections", height=240)
+            with st.expander("View this chart as a table"):
+                st.dataframe(day_frame, hide_index=True, width="stretch")
+
+        st.markdown("#### Recent inspections")
+        recent = database.list_inspections(limit=8)
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Reference": row["report_reference"],
+                        "When (UTC)": row["created_at"],
+                        "Source": f'{row["source_type"]}: {row["source_name"]}',
+                        "Location": row["location"] or "not given",
+                        "Defects": row["detection_count"],
+                        "Severity": f'{row["severity_level"]} ({row["severity_score"]:.0f}/100)',
+                    }
+                    for row in recent
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+
+    st.markdown("#### Locations to prioritise")
+    muted(
+        "Locations are whatever the inspector typed. They are grouped case-insensitively and sorted by the "
+        "number of High-severity records, then by the worst score. No coordinates are stored or inferred."
+    )
+    locations = database.location_summary(limit=20)
+    if locations:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Location": row["location"],
+                        "Inspections": row["inspections"],
+                        "High": row["high_count"],
+                        "Medium": row["medium_count"],
+                        "Worst score": round(row["worst_score"] or 0, 1),
+                        "Last inspected": row["last_seen"],
+                    }
+                    for row in locations
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        muted("No inspection has a location recorded yet.")
+
+
+# ---------------------------------------------------------------------------
+# page: new inspection
+# ---------------------------------------------------------------------------
+
+def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
+    """Upload one image, run the model, show and store the result."""
+    page_header("New inspection", "Upload a road image, run the detector, and save the result to the inspection history.")
+
+    if not status["available"]:
+        notice(
+            "<strong>Model inference is unavailable.</strong> "
+            + status["reason"]
+            + " The analysis button stays disabled until weights are in place, because a result without a model "
+            "would be invented."
+        )
+        with st.expander("How to get weights in place"):
+            st.markdown(
+                "1. Train on a GPU: `python train/train_yolo.py --config configs/kaggle.yaml`\n"
+                "2. The best checkpoint lands in `runs/train/road_damage/weights/best.pt`\n"
+                "3. Reload this page. The sidebar shows the detected weights path.\n\n"
+                "A quick wiring check without a GPU: `python train/train_yolo.py --config configs/smoke.yaml --smoke`."
+            )
+
+    uploaded = st.file_uploader(
+        "Road image",
+        type=config.ALLOWED_IMAGE_TYPES,
+        accept_multiple_files=False,
+        help=f"JPEG, PNG, BMP or WebP, up to {config.MAX_IMAGE_MB} MB.",
+    )
+
+    image = None
+    if uploaded is not None:
+        image, error = validate_image(uploaded)
+        if error:
+            st.error(error)
+        else:
+            st.image(image, caption=f"Uploaded image: {uploaded.name}, {image.width} by {image.height} pixels.", width="stretch")
+
+    details_left, details_right = st.columns(2)
+    with details_left:
+        location = st.text_input(
+            "Road location (optional)",
+            placeholder="e.g. Ring Road, Maadi, Cairo",
+            help="Used only to group repeated reports of the same place. Nothing is geocoded.",
+        )
+    with details_right:
+        keep_image = st.checkbox(
+            "Keep this image with the record",
+            value=False,
+            help=(
+                "Off by default: the project plan says uploaded images are not retained. Turning it on stores a "
+                "compressed copy of the original and the annotated image with this record so its PDF report can "
+                "include them."
+            ),
+        )
+
+    clicked = st.button(
+        "Run AI inspection",
+        type="primary",
+        disabled=not status["available"] or image is None,
+        help=None if status["available"] else "Disabled until model weights are available.",
+    )
+
+    if clicked and image is not None:
+        with st.spinner("Running the detector..."):
+            try:
+                result = run_inspection(image, uploaded.name, location, keep_image, detector, conf, iou)
+            except ModelUnavailable as exc:
+                st.error(f"Inference could not run: {exc}")
+            except Exception as exc:  # noqa: BLE001 - shown to the user, not swallowed
+                st.error(f"The inspection failed: {exc}")
+            else:
+                st.session_state["last_result"] = result
+
+    if st.session_state.get("last_result"):
+        st.divider()
+        render_result(st.session_state["last_result"])
+
+
+# ---------------------------------------------------------------------------
+# page: video (optional extra)
+# ---------------------------------------------------------------------------
+
+def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
+    """Sample a video and inspect frames. An addition beyond the approved aims."""
+    page_header(
+        "Video analysis (optional extra)",
+        "Sample a video and inspect individual frames. This goes beyond the project's approved objectives.",
+    )
+    notice(
+        "This page is an addition. The approved project scope covers single images, so if it is kept in the final "
+        "demonstration it needs its own justification to the committee. Every analysed frame is stored as its own "
+        "inspection record, tagged with its frame number."
+    )
+
+    if not status["available"]:
+        notice("<strong>Model inference is unavailable.</strong> " + status["reason"])
+        return
+
+    uploaded = st.file_uploader("Road video", type=config.ALLOWED_VIDEO_TYPES, accept_multiple_files=False)
+    left, right = st.columns(2)
+    with left:
+        sample_fps = st.slider("Frames analysed per second", 0.2, 5.0, 1.0, 0.2,
+                               help="Consecutive frames of a road look alike, so the video is sampled rather than read frame by frame.")
+    with right:
+        max_frames = st.slider("Maximum frames to analyse", 5, 120, 20, 5,
+                               help="A hard cap so a long video cannot occupy the machine for hours.")
+
+    location = st.text_input("Road location (optional)", key="video_location", placeholder="e.g. 26th of July Corridor")
+
+    if uploaded is not None:
+        size_mb = len(uploaded.getvalue()) / (1024 * 1024)
+        if size_mb > config.MAX_VIDEO_MB:
+            st.error(f"This video is {size_mb:.0f} MB, over the {config.MAX_VIDEO_MB} MB limit. Trim it first.")
+            return
+
+    run = st.button("Analyse video", type="primary", disabled=uploaded is None)
+    if not run or uploaded is None:
+        return
+
+    from app.video import analyse_video
+
+    progress = st.progress(0.0, text="Decoding the video...")
+
+    def on_frame(done: int, total: int) -> None:
+        progress.progress(min(1.0, done / max(1, total)), text=f"Analysed {done} of up to {total} frames...")
+
+    try:
+        with st.spinner("Sampling frames and running the detector..."):
+            outcome = analyse_video(uploaded.getvalue(), detector, sample_fps=sample_fps, max_frames=max_frames, progress_callback=on_frame)
+    except Exception as exc:  # noqa: BLE001 - reported to the user
+        progress.empty()
+        st.error(f"The video could not be analysed: {exc}")
+        return
+
+    progress.empty()
+    frames = outcome["frames"]
+    info = outcome["info"]
+    st.success(
+        f"Analysed {len(frames)} frame(s) from a {info['duration_s']:.1f} s video "
+        f"({info['width']}x{info['height']} at {info['fps']:.0f} fps), sampling {outcome['settings']['sample_fps']} frame(s) per second."
+    )
+
+    results = []
+    for frame in frames:
+        result = run_inspection(
+            frame.image,
+            uploaded.name,
+            location,
+            keep_image=False,
+            detector=detector,
+            conf=conf,
+            iou=iou,
+            source_type="video",
+            frame_index=frame.frame_index,
+        )
+        results.append(result)
+
+    summary_rows = [
+        {
+            "Frame": result["frame_index"],
+            "Time (s)": round(result["frame_index"] / max(1.0, info["fps"]), 2),
+            "Defects": len(result["detections"]),
+            "Severity": result["assessment"].level,
+            "Score": round(result["assessment"].score, 1),
+            "Reference": result["report_reference"],
+        }
+        for result in results
+    ]
+    st.markdown("#### Every analysed frame")
+    st.dataframe(pd.DataFrame(summary_rows), hide_index=True, width="stretch")
+
+    worst = max(results, key=lambda item: item["assessment"].score)
+    st.markdown(f"#### Worst frame: {worst['frame_index']} (score {worst['assessment'].score:.1f})")
+    st.image(worst["annotated_image"], caption=worst["alt_text"], width="stretch")
+    severity_badge(worst["assessment"].level, worst["assessment"].score)
+    for reason in worst["assessment"].reasons:
+        st.markdown(f"- {reason}")
+
+    st.markdown("#### Downloads")
+    st.download_button(
+        "CSV of all analysed frames",
+        data=reports.build_csv([result_record(item) for item in results]),
+        file_name=f"video-{Path(uploaded.name).stem}-frames.csv",
+        mime="text/csv",
+        key="video-csv",
+    )
+    st.download_button(
+        "PDF report of the worst frame",
+        data=reports.build_pdf(result_record(worst), worst.get("annotated_jpeg")),
+        file_name=f"{worst['report_reference'] or 'frame'}.pdf",
+        mime="application/pdf",
+        key="video-pdf",
+    )
+    muted("Video frames are not stored as images; the detection records are.")
+
+
+# ---------------------------------------------------------------------------
+# page: history
+# ---------------------------------------------------------------------------
+
+def page_history() -> None:
+    """Search, filter, open and delete stored inspections."""
+    page_header("Inspection history", "Every stored record, searchable and filterable. The history survives restarts.")
+
+    filter_columns = st.columns(4)
+    with filter_columns[0]:
+        severity_filter = st.selectbox("Severity", ["All"] + SEVERITY_ORDER)
+    with filter_columns[1]:
+        class_filter = st.selectbox("Damage category", ["All"] + CLASS_ORDER)
+    with filter_columns[2]:
+        text_filter = st.text_input("Search", placeholder="location or file name")
+    with filter_columns[3]:
+        order = st.radio("Order", ["Newest first", "Worst first"], horizontal=False)
+
+    records = database.list_inspections(
+        limit=500,
+        severity=None if severity_filter == "All" else severity_filter,
+        class_code=None if class_filter == "All" else class_filter,
+        text=text_filter or None,
+        order="severity" if order == "Worst first" else "newest",
+    )
+
+    if not records:
+        st.info("No inspections match these filters.")
+        return
+
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Reference": row["report_reference"],
+                    "ID": row["id"],
+                    "When (UTC)": row["created_at"],
+                    "Source": f'{row["source_type"]}: {row["source_name"]}',
+                    "Location": row["location"] or "not given",
+                    "Defects": row["detection_count"],
+                    "Severity": f'{row["severity_level"]} ({row["severity_score"]:.0f}/100)',
+                    "Image kept": "yes" if row["has_image"] else "no",
+                }
+                for row in records
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+    st.markdown("#### Open a record")
+    options = {f'{row["report_reference"]} - {row["created_at"]} ({row["severity_level"]})': row["id"] for row in records}
+    choice = st.selectbox("Inspection", list(options.keys()))
+    record = database.get_inspection(options[choice])
+    if record is None:
+        st.error("That record could not be read.")
+        return
+
+    left, right = st.columns([1.2, 1])
+    with left:
+        if record["annotated_jpeg"]:
+            st.image(record["annotated_jpeg"], caption="Annotated image stored with this record.", width="stretch")
+        elif record["original_jpeg"]:
+            st.image(record["original_jpeg"], caption="Original image stored with this record.", width="stretch")
+        else:
+            muted("This record kept no image. Images are only stored when the inspector ticks the box, and the "
+                  "detections below are the complete stored result.")
+        st.dataframe(detections_to_dataframe(record["detections"]), hide_index=True, width="stretch")
+    with right:
+        severity_badge(record["severity_level"], record["severity_score"])
+        st.markdown(
+            f'<div class="rip-kv"><span>Reference</span><span>{record["report_reference"]}</span></div>'
+            f'<div class="rip-kv"><span>Recorded (UTC)</span><span>{record["created_at"]}</span></div>'
+            f'<div class="rip-kv"><span>Location</span><span>{record["location"] or "not given"}</span></div>'
+            f'<div class="rip-kv"><span>Source</span><span>{record["source_type"]}: {record["source_name"]}</span></div>'
+            f'<div class="rip-kv"><span>Frame</span><span>{record["frame_index"] if record["frame_index"] is not None else "not applicable"}</span></div>'
+            f'<div class="rip-kv"><span>Image size</span><span>{record["image_width"]} x {record["image_height"]} px</span></div>'
+            f'<div class="rip-kv"><span>Thresholds</span><span>{record["conf_threshold"]} conf / {record["iou_threshold"]} IoU</span></div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown("**Reasons recorded at the time**")
+        for reason in (record["severity_reasons"] or "").split(" | "):
+            if reason:
+                st.markdown(f"- {reason}")
+        if record["recommendation"]:
+            st.markdown("**Suggested next step**")
+            st.write(record["recommendation"])
+
+        st.markdown("**Download**")
+        st.download_button(
+            "PDF report",
+            data=reports.build_pdf(record, record["annotated_jpeg"]),
+            file_name=f'{record["report_reference"]}.pdf',
+            mime="application/pdf",
+            key=f'hist-pdf-{record["id"]}',
+        )
+        st.download_button(
+            "CSV of detections",
+            data=reports.build_csv([record]),
+            file_name=f'{record["report_reference"]}.csv',
+            mime="text/csv",
+            key=f'hist-csv-{record["id"]}',
+        )
+
+    st.divider()
+    st.markdown("#### Delete a record")
+    muted("Deleting removes the record and its detections. It cannot be undone.")
+    confirm = st.checkbox(f'Yes, delete {record["report_reference"]}', key=f'confirm-{record["id"]}')
+    if st.button("Delete this record", disabled=not confirm, key=f'delete-{record["id"]}'):
+        database.delete_inspection(record["id"])
+        st.success(f'Deleted {record["report_reference"]}.')
+        st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# page: reports
+# ---------------------------------------------------------------------------
+
+def page_reports() -> None:
+    """Export the stored records as CSV, JSON or PDF."""
+    page_header("Reports", "Download the stored records. Nothing is recalculated at export time.")
+
+    records = database.list_inspections(limit=1000)
+    if not records:
+        st.info("There is nothing to export yet. Analyse an image first.")
+        return
+
+    st.markdown(f"**{len(records)} record(s)** are available.")
+    columns = st.columns(3)
+    with columns[0]:
+        st.download_button(
+            "All records (CSV)",
+            data=reports.build_csv([database.get_inspection(row["id"]) for row in records]),
+            file_name="inspection-records.csv",
+            mime="text/csv",
+            key="all-csv",
+        )
+    with columns[1]:
+        st.download_button(
+            "All records (JSON)",
+            data=reports.build_json([database.get_inspection(row["id"]) for row in records]),
+            file_name="inspection-records.json",
+            mime="application/json",
+            key="all-json",
+        )
+
+    st.divider()
+    st.markdown("#### Single inspection PDF")
+    options = {f'{row["report_reference"]} - {row["created_at"]}': row["id"] for row in records}
+    choice = st.selectbox("Inspection", list(options.keys()), key="report-choice")
+    record = database.get_inspection(options[choice])
+    if record:
+        st.download_button(
+            "Download PDF",
+            data=reports.build_pdf(record, record["annotated_jpeg"]),
+            file_name=f'{record["report_reference"]}.pdf',
+            mime="application/pdf",
+            key="single-pdf",
+        )
+        if not record["annotated_jpeg"]:
+            muted("This record has no stored image, so its PDF contains the detection table and the note explaining why.")
+
+
+# ---------------------------------------------------------------------------
+# page: about
+# ---------------------------------------------------------------------------
+
+def page_about(detector: DamageDetector, status: dict) -> None:
+    """Model status, documentation pointers, limitations and accessibility."""
+    page_header("About this platform", "What it does, what it does not do, and how to run it.")
+
+    st.markdown("#### Model status")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {"Item": "Inference available", "Value": "yes" if status["available"] else "no"},
+                {"Item": "Weights file", "Value": status["weights_path"] or "none found"},
+                {"Item": "Classes", "Value": ", ".join(status["class_names"].values()) or "unknown until a model is loaded"},
+                {"Item": "Inference image size", "Value": f'{status["imgsz"]} px'},
+                {"Item": "Device", "Value": status["device"]},
+                {"Item": "Database", "Value": str(config.DB_PATH)},
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+    if not status["available"]:
+        notice(status["reason"])
+
+    st.markdown("#### How to run the whole project")
+    st.code(
+        "# 1. install\n"
+        "pip install -r requirements.txt\n\n"
+        "# 2. convert the dataset (after downloading RDD2022 with its XML annotations)\n"
+        "python data/build_dataset.py --raw-dir data/raw/RDD2022 --out-dir data/yolo\n\n"
+        "# 3. train on a GPU (Kaggle notebook or a machine with CUDA)\n"
+        "python train/train_yolo.py --config configs/kaggle.yaml\n\n"
+        "# 4. evaluate and produce the report tables\n"
+        "python eval/evaluate.py --weights runs/train/road_damage/weights/best.pt --data data/yolo/data.yaml\n\n"
+        "# 5. run this application\n"
+        "streamlit run app/streamlit_app.py",
+        language="bash",
+    )
+
+    st.markdown("#### What this platform does not do")
+    st.markdown(
+        "- It does not predict accidents, and it does not model traffic. It reports road surface damage.\n"
+        "- The severity level is a documented rule over the detected boxes, not a certified engineering assessment "
+        "and not a trained classifier. RDD2022 carries no severity labels to train one on.\n"
+        "- Locations are free text typed by the inspector. Nothing is geocoded and no coordinates are invented.\n"
+        "- The detector is only as good as the data it was fine-tuned on. RDD2022 is dominated by Japanese imagery, "
+        "so performance on Egyptian roads should be measured before it is claimed."
+    )
+
+    st.markdown("#### Accessibility")
+    st.markdown(
+        "Built against the WCAG 2.2 AA points named in the project plan: every image carries alt text generated from "
+        "its own detections, every chart has a table alternative, severity is always written as a word as well as a "
+        "colour, text contrast is kept above 4.5:1, and focus outlines stay visible for keyboard use. Navigation "
+        "follows the natural reading order, so tab order matches what is on screen."
+    )
+
+    st.markdown("#### Privacy")
+    st.markdown(
+        "Uploaded images and videos are processed in memory. Nothing is written to disk except a compressed copy, and "
+        "only when the inspector ticks **Keep this image with the record** on the inspection page. The inspection "
+        "records themselves (categories, confidences, severity, location text) are stored in a local SQLite file so "
+        "that the history and the dashboard work after a restart."
+    )
+
+
+# ---------------------------------------------------------------------------
+# sidebar and main
+# ---------------------------------------------------------------------------
+
+def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
+    """Navigation, model settings and a short privacy note."""
+    with st.sidebar:
+        st.markdown("### 🛣️ Road Inspection")
+        muted("Final-year project demo")
+        page = st.radio(
+            "Navigate",
+            ["Dashboard", "New inspection", "Video (optional)", "History", "Reports", "About"],
+            label_visibility="collapsed",
+        )
+
+        st.divider()
+        st.markdown("#### Model")
+        weights_override = st.text_input(
+            "Weights path",
+            value="",
+            placeholder="auto-detect",
+            help="Leave empty to use runs/train/road_damage/weights/best.pt, or any best.pt the app can find.",
+        )
+        device_label = st.selectbox("Device", ["auto", "cpu", "cuda:0"], help="'auto' lets Ultralytics choose a GPU when there is one.")
+        imgsz = st.select_slider("Inference image size", options=[320, 416, 512, 640, 800, 1024], value=config.DEFAULT_IMGSZ)
+        conf = st.slider("Confidence threshold", 0.05, 0.95, config.DEFAULT_CONF, 0.05,
+                         help="Detections below this confidence are discarded.")
+        iou = st.slider("NMS IoU threshold", 0.10, 0.90, config.DEFAULT_IOU, 0.05,
+                        help="Overlapping boxes above this overlap are merged.")
+
+        detector = load_detector(weights_override or None, imgsz, None if device_label == "auto" else device_label)
+        status = detector.status()
+        if status["available"]:
+            st.success("Model ready" if status["loaded"] else "Weights found")
+            st.caption(Path(status["weights_path"]).name if status["weights_path"] else "")
+        else:
+            st.warning("Inference unavailable")
+
+        st.divider()
+        muted(
+            "Images stay in memory unless you ask to keep them with a record. "
+            "Records are stored locally in SQLite."
+        )
+    return page, detector, status, conf, iou
+
+
+def main() -> None:
+    """Create the database if needed and route to the chosen page."""
+    database.init_db()
+    page, detector, status, conf, iou = sidebar()
+
+    if page == "Dashboard":
+        page_dashboard(detector, status)
+    elif page == "New inspection":
+        page_inspect(detector, status, conf, iou)
+    elif page == "Video (optional)":
+        page_video(detector, status, conf, iou)
+    elif page == "History":
+        page_history()
+    elif page == "Reports":
+        page_reports()
+    else:
+        page_about(detector, status)
+
+
+main()

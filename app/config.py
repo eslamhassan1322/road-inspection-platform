@@ -1,0 +1,52 @@
+"""Every path and default the application uses, in one place.
+
+Why one config module: the app is run from a few different places (a laptop, a
+Streamlit Cloud deployment, a demo from another folder) and a path that is
+resolved relative to the current working directory breaks in all of them. Here
+the repository root is computed from this file's own location, so every other
+module can ask for a path and get the same answer no matter where the app was
+started from.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+# app/config.py -> app/ -> repository root
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Where the trained weights are expected. train/train_yolo.py writes runs to
+# this folder by default, so a fresh training run needs no configuration here.
+DEFAULT_WEIGHTS = REPO_ROOT / "runs" / "train" / "road_damage" / "weights" / "best.pt"
+
+# Extra places the app looks for weights before giving up. The smoke run and an
+# evaluation run both leave a best.pt behind, and a student who trained with
+# --smoke should not have to hunt for the path.
+WEIGHTS_SEARCH_PATHS = [
+    DEFAULT_WEIGHTS,
+    REPO_ROOT / "runs" / "smoke" / "smoke_run" / "weights" / "best.pt",
+    REPO_ROOT / "weights" / "best.pt",
+]
+
+# SQLite database file. It lives under data/ so it is covered by the same
+# .gitignore rule as the datasets: inspection history is the user's data, not
+# source code, and must not be committed.
+DATA_DIR = REPO_ROOT / "data" / "app"
+DB_PATH = DATA_DIR / "inspections.db"
+
+# Inference defaults. The confidence threshold is deliberately higher than the
+# 0.001 used for evaluation: evaluation wants to see every candidate to compute
+# mAP correctly, a demo wants boxes the inspector can trust.
+DEFAULT_CONF = 0.25
+DEFAULT_IOU = 0.45
+DEFAULT_IMGSZ = 640
+
+# Upload limits. Streamlit reads the file into memory, so a cap protects a
+# laptop with 8 GB of RAM from a 200 MB photo.
+MAX_IMAGE_MB = 25
+MAX_VIDEO_MB = 200
+ALLOWED_IMAGE_TYPES = ["jpg", "jpeg", "png", "bmp", "webp"]
+ALLOWED_VIDEO_TYPES = ["mp4", "avi", "mov", "mkv"]
+
+APP_TITLE = "Smart Road Inspection Platform"
+APP_SUBTITLE = "Road damage detection, severity triage and inspection history"

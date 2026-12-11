@@ -1,0 +1,17 @@
+# Streamlit reads this file when the app is started from the repository root.
+# The theme is set here rather than in code so that charts and widgets inherit
+# the same colours as the rest of the interface.
+[theme]
+base = "light"
+primaryColor = "#1f4e79"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eaf1f8"
+textColor = "#1b1f24"
+font = "sans serif"
+
+[server]
+# A photo from a phone is easily 12 MB; the video page needs more room.
+maxUploadSize = 250
+
+[browser]
+gatherUsageStats = false
