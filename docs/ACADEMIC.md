@@ -191,6 +191,48 @@ Do not fill these in from memory, from a tutorial, or from another paper. A
 number that cannot be reproduced from a run of this code does not belong in the
 report.
 
+### 12a. Severity and priority are two numbers, on purpose
+
+Severity answers "how bad is the damage". It comes from the four inputs the
+specification lists: category, box area relative to the frame, confidence and the
+number of defects, with two documented floor rules (a confident pothole is never
+Low; damage covering 5% or more of the frame is at least Medium).
+
+Priority answers "how much does it matter here". It multiplies severity by the
+road type, because the same defect is more dangerous where vehicles are faster:
+
+| Road type | Multiplier | Reasoning |
+| --- | --- | --- |
+| Local street | 1.00 | Low speeds, light traffic: the damage matters, the exposure is smaller. |
+| Arterial road | 1.25 | Higher speeds and heavier traffic than a local street. |
+| Highway | 1.50 | High speeds: a defect here can cause a loss of control, not just a bump. |
+
+Priority is capped at 100. **The multipliers are an assumption.** The
+specification supplies no values, so these are stated here and in
+`app/severity.py` rather than buried in the interface, with the reasoning for
+each written next to it. Severity is never overwritten by priority: the severity
+label on a record describes the damage alone, which is what makes it defensible
+if an examiner asks how it was produced.
+
+### 12b. The open-defect register and how a defect is closed
+
+Every inspection that has a location adds the classes it detected to a register,
+one row per (location, class), carrying the first time it was seen, the last time
+it was seen, its severity and its priority. That is what makes "how long has this
+been open" answerable, and it is the number that drives maintenance order.
+
+**The resolution rule, stated once:** a defect is resolved when a later
+inspection, explicitly linked by the inspector to the earlier record at the same
+location, finds no detection of that class anywhere in its frame above the
+confidence threshold in use. A class that is still detected stays open and its
+last-seen date moves forward. Nothing is closed because time passed, and two
+visits are never assumed to be the same road.
+
+Locations are matched on a normalised key - trimmed, lowercased, internal
+whitespace collapsed - while the text the inspector typed is kept for display.
+"Ring Road" and "ring  road" are therefore the same place without forcing a rigid
+list. Nothing is geocoded and no coordinates are stored or invented.
+
 ## 13. Web Application Implementation
 
 Eight pages: Dashboard, New inspection, Camera snapshot, Live camera (optional),
@@ -222,6 +264,13 @@ What has been demonstrated:
   JSON and PDF reports from those records.
 - The camera snapshot path was exercised end to end in a browser with a synthetic
   camera device.
+- Road-type weighting, the open-defect register and before/after linking were
+  exercised in the browser: a priority score appears next to the severity, a
+  second inspection at the same road (typed with different case and spacing)
+  links to the first, and the outcome message reports which classes are still
+  present. Resolving a class the newer frame no longer contains is covered by
+  unit tests rather than by the browser run, because the smoke model detects
+  every class in every frame.
 
 What has not been demonstrated and must be measured by you:
 
@@ -239,8 +288,11 @@ What has not been demonstrated and must be measured by you:
    appearance all differ.
 3. **Single image, single view.** No depth, no scale reference, no 3D geometry:
    box area is a proxy for damage size, not a measurement in square metres.
-4. **Free-text locations.** Grouping relies on the inspector typing the same
-   place name the same way. No coordinates are stored, and nothing is geocoded.
+4. **Locations are text.** They are normalised before matching, which handles case
+   and spacing but not spelling: "Ring Rd" and "Ring Road" stay different places.
+   No coordinates are stored, and nothing is geocoded.
+5. **The road-type multipliers are an assumption**, not a measurement, and the
+   resolution rule only fires on a link the inspector makes by hand.
 5. **Live mode is not video rate.** One page rerun per frame limits it to about
    one frame per second on a CPU.
 6. **Video analysis is outside the approved objectives** and exists as an

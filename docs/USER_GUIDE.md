@@ -24,14 +24,29 @@ The dashboard, history and reports still work, because they read stored records.
 
 1. Choose a road image (JPEG, PNG, BMP or WebP, up to 25 MB). Wrong type, corrupt
    file or too small all produce a message that says what to do.
-2. Optionally type a **road location**. Free text, used only to group repeated
-   reports of the same place. Nothing is geocoded.
+2. Give a **road location**: type a new one or pick a previous one from the list.
+   Used to group repeated reports of the same place. Matching ignores case and
+   extra spaces; nothing is geocoded.
 3. Decide whether to **keep the image with the record**. Off by default; when it
    is off the record stores the detections but not the picture.
-4. Press **Run AI inspection**.
+4. Choose the **road type**: local street, arterial road or highway. This does not
+   change the severity, which describes the damage. It multiplies severity into a
+   **priority score**, because the same defect matters more where vehicles are
+   faster. The multipliers are shown next to each choice.
+5. Press **Run AI inspection**.
 5. Read the result: annotated image with labelled boxes, a severity badge with its
    reasons, the detection table, and the suggested next step.
-6. Download the PDF, CSV or JSON under the result.
+6. Read the priority score and road type next to the severity badge.
+7. Download the PDF, CSV or JSON under the result.
+
+### Before and after
+
+Under a result with a location, a **Before and after** section lists earlier
+inspections at the same road. Choose one and press **Link these two and check
+whether the defect is still there**. The two records appear side by side with
+their detections, and the app reports what happened: classes the new inspection
+no longer detects are marked resolved, classes it still detects stay open. The
+rule is printed in the interface so it is never a guess.
 
 The result is saved to the history automatically with a reference number
 (`RIP-YYYYMMDD-NNNNN`).

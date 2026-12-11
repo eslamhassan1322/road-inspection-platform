@@ -53,7 +53,31 @@ CREATE TABLE IF NOT EXISTS inspections (
     severity_score   REAL NOT NULL,
     severity_reasons TEXT,
     recommendation   TEXT,
-    report_reference TEXT
+    report_reference TEXT,
+    road_type        TEXT,
+    priority_score   REAL,
+    location_key     TEXT,
+    linked_inspection_id INTEGER,
+    status           TEXT NOT NULL DEFAULT 'open',
+    resolved_at      TEXT,
+    resolved_by_inspection_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS defects (
+    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+    location_key             TEXT NOT NULL,
+    location_display         TEXT,
+    class_code               TEXT NOT NULL,
+    first_seen_at            TEXT NOT NULL,
+    last_seen_at             TEXT NOT NULL,
+    last_inspection_id       INTEGER REFERENCES inspections(id) ON DELETE SET NULL,
+    severity_level           TEXT NOT NULL,
+    severity_score           REAL NOT NULL,
+    priority_score           REAL,
+    status                   TEXT NOT NULL DEFAULT 'open',
+    resolved_at              TEXT,
+    resolved_by_inspection_id INTEGER,
+    UNIQUE (location_key, class_code)
 );
 
 CREATE TABLE IF NOT EXISTS detections (
@@ -87,6 +111,13 @@ _ADDED_COLUMNS = [
     ("location", "TEXT"),
     ("recommendation", "TEXT"),
     ("report_reference", "TEXT"),
+    ("road_type", "TEXT"),
+    ("priority_score", "REAL"),
+    ("location_key", "TEXT"),
+    ("linked_inspection_id", "INTEGER"),
+    ("status", "TEXT NOT NULL DEFAULT 'open'"),
+    ("resolved_at", "TEXT"),
+    ("resolved_by_inspection_id", "INTEGER"),
 ]
 
 
@@ -142,8 +173,9 @@ def save_inspection(
                 created_at, source_type, source_name, frame_index, location, model_weights,
                 imgsz, conf_threshold, iou_threshold, image_width, image_height,
                 detection_count, severity_level, severity_score, severity_reasons,
-                recommendation, report_reference
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                recommendation, report_reference, road_type, priority_score, location_key,
+                linked_inspection_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -163,6 +195,10 @@ def save_inspection(
                 " | ".join(record.get("severity_reasons", [])),
                 record.get("recommendation"),
                 record.get("report_reference"),
+                record.get("road_type"),
+                record.get("priority_score"),
+                normalise_location(record.get("location")),
+                record.get("linked_inspection_id"),
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -201,6 +237,10 @@ def save_inspection(
             "UPDATE inspections SET report_reference = ? WHERE id = ?",
             (f"RIP-{created_at[:10].replace('-', '')}-{inspection_id:05d}", inspection_id),
         )
+
+    # Keep the open-defect register current in the same call, so no code path can
+    # save an inspection without it.
+    update_defect_register(inspection_id, db_path=db_path)
     return inspection_id
 
 
@@ -373,3 +413,215 @@ def summary(db_path: Path | str | None = None) -> dict:
         "by_source": {row["source_type"]: row["count"] for row in by_source},
         "confidence_bins": [dict(row) for row in confidence_bins],
     }
+
+
+def normalise_location(text: str | None) -> str | None:
+    """The matching key for a location: trimmed, lowercased, spaces collapsed.
+
+    The inspector types a place name in their own words, so "Ring Road",
+    "ring road " and "Ring  Road" have to mean the same place. The typed text is
+    still stored as it was entered, for display; this key is only for matching,
+    grouping and the defect register. Nothing is geocoded and no coordinates are
+    invented.
+    """
+    if not text:
+        return None
+    collapsed = " ".join(str(text).split()).strip().lower()
+    return collapsed or None
+
+
+def list_locations(limit: int = 100, db_path: Path | str | None = None) -> list[dict]:
+    """Previously used locations, most recently used first, for the picker.
+
+    Returns both the display text and the normalised key so the interface can
+    offer a choice without the inspector retyping a name.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT location_key,
+                   MAX(location) AS location_display,
+                   COUNT(*) AS inspections,
+                   MAX(created_at) AS last_used
+            FROM inspections
+            WHERE location_key IS NOT NULL
+            GROUP BY location_key
+            ORDER BY last_used DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def inspections_at_location(location_key: str, limit: int = 20, db_path: Path | str | None = None) -> list[dict]:
+    """Earlier inspections at one location, newest first, for before/after linking."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM inspections WHERE location_key = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+            (location_key, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def link_inspection(
+    inspection_id: int,
+    earlier_id: int,
+    db_path: Path | str | None = None,
+) -> dict:
+    """Link a new inspection to an earlier one at the same place, and resolve.
+
+    The resolution rule, decided once and applied here so the interface cannot
+    invent a different one: **a defect is resolved when a later inspection that
+    is linked to the earlier record finds no detection of the same class
+    anywhere in its frame.** Linking is deliberate - the app never guesses that
+    two visits are the same road - and a class that is still present stays open,
+    with its last-seen time moved forward.
+    """
+    with connect(db_path) as connection:
+        newer = connection.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
+        earlier = connection.execute("SELECT * FROM inspections WHERE id = ?", (earlier_id,)).fetchone()
+        if newer is None or earlier is None:
+            raise ValueError("Both inspections must exist before they can be linked.")
+
+        new_classes = {
+            row["class_code"]
+            for row in connection.execute(
+                "SELECT DISTINCT class_code FROM detections WHERE inspection_id = ?", (inspection_id,)
+            )
+        }
+
+        connection.execute(
+            "UPDATE inspections SET linked_inspection_id = ? WHERE id = ?", (earlier_id, inspection_id)
+        )
+
+        resolved = []
+        still_present = []
+        open_rows = connection.execute(
+            "SELECT * FROM defects WHERE location_key = ? AND status = 'open'",
+            (earlier["location_key"],),
+        ).fetchall()
+        for defect in open_rows:
+            if defect["class_code"] in new_classes:
+                still_present.append(defect["class_code"])
+                connection.execute(
+                    "UPDATE defects SET last_seen_at = ?, last_inspection_id = ? WHERE id = ?",
+                    (newer["created_at"], inspection_id, defect["id"]),
+                )
+            else:
+                resolved.append(defect["class_code"])
+                connection.execute(
+                    "UPDATE defects SET status = 'resolved', resolved_at = ?, resolved_by_inspection_id = ? WHERE id = ?",
+                    (newer["created_at"], inspection_id, defect["id"]),
+                )
+
+        if not open_rows:
+            # Nothing was on the register for this location, so fall back to the
+            # classes the earlier record itself detected.
+            earlier_classes = {
+                row["class_code"]
+                for row in connection.execute(
+                    "SELECT DISTINCT class_code FROM detections WHERE inspection_id = ?", (earlier_id,)
+                )
+            }
+            resolved = sorted(earlier_classes - new_classes)
+            still_present = sorted(earlier_classes & new_classes)
+
+        connection.execute(
+            "UPDATE inspections SET status = ? WHERE id = ?",
+            ("resolved" if resolved and not still_present else "open", earlier_id),
+        )
+
+    return {
+        "linked_inspection_id": earlier_id,
+        "resolved_classes": resolved,
+        "still_present_classes": still_present,
+        "earlier_status": "resolved" if resolved and not still_present else "open",
+    }
+
+
+def update_defect_register(inspection_id: int, db_path: Path | str | None = None) -> None:
+    """Add or refresh the defects this inspection found, at its location.
+
+    The register is what makes "how long has this been open" answerable. One row
+    per (location, class): when a class is seen again it is refreshed, and it
+    stays open until a linked later inspection stops finding it.
+    """
+    with connect(db_path) as connection:
+        inspection = connection.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
+        if inspection is None or not inspection["location_key"]:
+            return
+
+        classes = connection.execute(
+            "SELECT DISTINCT class_code FROM detections WHERE inspection_id = ?", (inspection_id,)
+        ).fetchall()
+        for row in classes:
+            connection.execute(
+                """
+                INSERT INTO defects (
+                    location_key, location_display, class_code, first_seen_at, last_seen_at,
+                    last_inspection_id, severity_level, severity_score, priority_score, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+                ON CONFLICT(location_key, class_code) DO UPDATE SET
+                    last_seen_at = excluded.last_seen_at,
+                    last_inspection_id = excluded.last_inspection_id,
+                    severity_level = excluded.severity_level,
+                    severity_score = excluded.severity_score,
+                    priority_score = excluded.priority_score,
+                    location_display = excluded.location_display,
+                    status = 'open',
+                    resolved_at = NULL,
+                    resolved_by_inspection_id = NULL
+                """,
+                (
+                    inspection["location_key"],
+                    inspection["location"],
+                    row["class_code"],
+                    inspection["created_at"],
+                    inspection["created_at"],
+                    inspection_id,
+                    inspection["severity_level"],
+                    inspection["severity_score"],
+                    inspection["priority_score"],
+                ),
+            )
+
+
+def open_defects(limit: int = 50, severity: str | None = None, db_path: Path | str | None = None) -> list[dict]:
+    """Open defects, oldest first, with the days each has been open.
+
+    Age is computed in SQL from the stored timestamps, so it is always the real
+    elapsed time and never a number typed into a template.
+    """
+    clause = "WHERE status = 'open'"
+    params: list = []
+    if severity:
+        clause += " AND severity_level = ?"
+        params.append(severity)
+    params.append(limit)
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            f"""
+            SELECT *,
+                   CAST(julianday('now') - julianday(first_seen_at) AS INTEGER) AS days_open
+            FROM defects
+            {clause}
+            ORDER BY days_open DESC, priority_score DESC
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def defect_counts(db_path: Path | str | None = None) -> dict:
+    """How many defects are open and resolved, for the dashboard."""
+    with connect(db_path) as connection:
+        row = connection.execute(
+            """
+            SELECT SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
+                   SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved_count
+            FROM defects
+            """
+        ).fetchone()
+    return {"open": row["open_count"] or 0, "resolved": row["resolved_count"] or 0}

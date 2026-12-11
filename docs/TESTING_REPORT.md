@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 30 passed
+## 1. Unit tests - 41 passed
 
 ```
 python -m pytest tests -q
-30 passed, 1 warning in 0.97s
+41 passed, 1 warning in 0.99s
 ```
 
 | File | What it pins down |
@@ -21,6 +21,8 @@ python -m pytest tests -q
 | `tests/test_severity.py` | No detections is Low with a reason; a confident pothole cannot be Low; a larger area scores higher; the level is always one of the three documented names. |
 | `tests/test_database.py` | Save and read back; history survives a new connection (a restart); images stored only when supplied; filters and severity ordering; case-insensitive location grouping; summary counts come from rows; deleting removes detections. |
 | `tests/test_reports.py` | CSV header and one row per detection; records with no detections still exported; JSON round trip; PDF is a real PDF, with and without an image. |
+| `tests/test_priority.py` | The three road-type multipliers; priority is severity times the multiplier; the cap at 100; an unknown road type falls back to local. |
+| `tests/test_database.py` (added) | Location key normalisation; priority and road type stored; the defect register records open defects and counts them; an inspection with no location adds nothing; linking resolves a class the newer frame no longer finds and keeps a class it still finds; the earlier record is marked resolved only when nothing remains; the location picker lists a normalised duplicate once. |
 | `tests/test_inference.py` | Missing weights report unavailable with a reason; prediction raises instead of returning an invented result. |
 
 ## 2. Data pipeline on a synthetic dataset
@@ -85,6 +87,29 @@ Two visual defects were found by inspecting the screenshots and fixed:
    sets only the font.
 2. A stray icon name rendered as text over the sidebar, because Streamlit's icon
    font could not load. The built-in toolbar is now hidden.
+
+## 5a. Feature round: road type, open-defect age, before and after
+
+Driven in the browser against a fresh database, with the smoke checkpoint:
+
+| Check | Observed |
+| --- | --- |
+| Road type on the inspection page | Three choices with their multipliers shown ("Local street (x1.00)", "Arterial road (x1.25)", "Highway (x1.50)") |
+| Priority on the result | "Priority score" and "Road type ... (x1.50)" rows present under the severity badge |
+| Second inspection at the same road | Typed "ring  road, MAADI" against the earlier "Ring Road, Maadi"; both stored under one location key, so the earlier record was offered for comparison |
+| Before and after section | Present, with the earlier record selectable |
+| Link action | Button ran; outcome message: "Still present: D00, D10, D20, D40. Detected again in this inspection, so the defect stays open with a newer last-seen date." |
+| Dashboard open defects | "Open defects, oldest first" section present with the register table |
+
+The smoke checkpoint detects all four classes in every frame, so the browser run
+could not produce a *resolved* outcome; the resolution rule itself is covered by
+two unit tests that assert a class is resolved and the earlier record is marked
+resolved only when nothing remains.
+
+The location picker renders and is fed by the same query the dashboard uses
+(`database.list_locations`, unit tested). Its dropdown was not captured in a
+screenshot, so treat "the previous location appears in the list" as tested at the
+data layer and unconfirmed visually.
 
 ## 6. What was NOT verified
 

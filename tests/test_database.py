@@ -99,3 +99,61 @@ def test_delete_removes_detections_too(db_path):
     assert database.delete_inspection(inspection_id, db_path=db_path) is True
     assert database.get_inspection(inspection_id, db_path=db_path) is None
     assert database.summary(db_path=db_path)["detections"] == 0
+
+
+# --- road type, the defect register and before/after linking --------------
+
+def test_location_key_normalisation():
+    assert database.normalise_location("  Ring   Road ") == "ring road"
+    assert database.normalise_location("Ring Road") == database.normalise_location("ring  road")
+    assert database.normalise_location("") is None
+    assert database.normalise_location(None) is None
+
+
+def test_priority_is_stored_and_scales_with_road_type(db_path):
+    low = database.save_inspection(make_record(road_type="local", priority_score=40.0), [make_detection()], db_path=db_path)
+    high = database.save_inspection(make_record(road_type="highway", priority_score=60.0), [make_detection()], db_path=db_path)
+    assert database.get_inspection(low, db_path=db_path)["priority_score"] == 40.0
+    assert database.get_inspection(high, db_path=db_path)["road_type"] == "highway"
+
+
+def test_register_records_open_defects_and_counts_them(db_path):
+    database.save_inspection(make_record(), [make_detection(class_code="D40")], db_path=db_path)
+    database.save_inspection(make_record(), [make_detection(class_code="D00")], db_path=db_path)
+    rows = database.open_defects(db_path=db_path)
+    assert {row["class_code"] for row in rows} == {"D40", "D00"}
+    assert all(row["days_open"] >= 0 for row in rows)
+    assert database.defect_counts(db_path=db_path)["open"] == 2
+
+
+def test_inspection_without_a_location_adds_nothing_to_the_register(db_path):
+    database.save_inspection(make_record(location=""), [make_detection()], db_path=db_path)
+    assert database.open_defects(db_path=db_path) == []
+
+
+def test_linking_resolves_a_class_the_new_inspection_no_longer_finds(db_path):
+    earlier = database.save_inspection(
+        make_record(), [make_detection(class_code="D40"), make_detection(class_code="D00")], db_path=db_path
+    )
+    later = database.save_inspection(make_record(), [make_detection(class_code="D00")], db_path=db_path)
+    outcome = database.link_inspection(later, earlier, db_path=db_path)
+    assert outcome["resolved_classes"] == ["D40"]
+    assert outcome["still_present_classes"] == ["D00"]
+    assert {row["class_code"] for row in database.open_defects(db_path=db_path)} == {"D00"}
+    assert database.defect_counts(db_path=db_path)["resolved"] == 1
+    assert database.get_inspection(later, db_path=db_path)["linked_inspection_id"] == earlier
+
+
+def test_linking_marks_the_earlier_record_resolved_only_when_nothing_remains(db_path):
+    earlier = database.save_inspection(make_record(), [make_detection(class_code="D40")], db_path=db_path)
+    later = database.save_inspection(make_record(), [], db_path=db_path)
+    database.link_inspection(later, earlier, db_path=db_path)
+    assert database.get_inspection(earlier, db_path=db_path)["status"] == "resolved"
+
+
+def test_previous_locations_are_offered_for_the_picker(db_path):
+    database.save_inspection(make_record(location="Ring Road"), [make_detection()], db_path=db_path)
+    database.save_inspection(make_record(location="ring  road"), [make_detection()], db_path=db_path)
+    rows = database.list_locations(db_path=db_path)
+    assert len(rows) == 1
+    assert rows[0]["inspections"] == 2

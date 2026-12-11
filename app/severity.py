@@ -83,6 +83,61 @@ RECOMMENDATIONS = {
 }
 
 
+# --- road type weighting --------------------------------------------------
+#
+# Why this exists: the same crack is not equally dangerous everywhere. A pothole
+# on a highway where vehicles travel at 100 km/h is a different problem from the
+# same pothole on a residential street. The severity indicator itself stays
+# exactly as it was - it describes the damage - and a second, separate number
+# carries the consequence, so each one can still be explained on its own.
+#
+# The multipliers are an assumption, not a measurement. The specification names
+# no values, so these are documented here and in docs/ACADEMIC.md rather than
+# hidden in the interface.
+ROAD_TYPES = {
+    "local": {
+        "label": "Local street",
+        "multiplier": 1.00,
+        "reason": "Low speeds and light traffic; the damage matters, the exposure is smaller.",
+    },
+    "arterial": {
+        "label": "Arterial road",
+        "multiplier": 1.25,
+        "reason": "Higher speeds and heavier traffic than a local street.",
+    },
+    "highway": {
+        "label": "Highway",
+        "multiplier": 1.50,
+        "reason": "High speeds; a defect here can cause a loss-of-control incident, not just a bump.",
+    },
+}
+DEFAULT_ROAD_TYPE = "local"
+
+
+def road_type_label(road_type: str) -> str:
+    """Readable name for a road type, tolerant of a missing or odd value."""
+    return ROAD_TYPES.get(road_type, ROAD_TYPES[DEFAULT_ROAD_TYPE])["label"]
+
+
+def priority(severity_score: float, road_type: str = DEFAULT_ROAD_TYPE) -> dict:
+    """Turn a severity score into a priority score for a given road type.
+
+    Priority = severity x road-type multiplier, capped at 100. It is a separate
+    number from the severity label on purpose: severity says how bad the damage
+    is, priority says how much it matters where it is.
+    """
+    entry = ROAD_TYPES.get(road_type, ROAD_TYPES[DEFAULT_ROAD_TYPE])
+    multiplier = float(entry["multiplier"])
+    score = min(100.0, float(severity_score) * multiplier)
+    return {
+        "priority_score": round(score, 1),
+        "road_type": road_type if road_type in ROAD_TYPES else DEFAULT_ROAD_TYPE,
+        "road_type_label": entry["label"],
+        "multiplier": multiplier,
+        "reason": entry["reason"],
+    }
+
+
 @dataclass
 class SeverityAssessment:
     """The result of the rule, with its reasons kept for the report."""

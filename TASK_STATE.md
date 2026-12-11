@@ -20,22 +20,21 @@ with real code on a synthetic dataset and a real (tiny) YOLO checkpoint.
 * The **weights are absent by design**. `runs/` is gitignored. The app detects
   this and reports inference as unavailable instead of inventing boxes.
 
+## Done in the feature round (all three exercised in the browser)
+
+1. **Road-type weighting.** Local / arterial / highway, multipliers 1.00 / 1.25 /
+   1.50, producing a *priority* score kept separate from the severity label.
+   Stored per inspection and shown on the result and in history.
+2. **Open-defect age.** A defect register keyed by (location, class) with
+   first-seen, last-seen, severity and priority; a dashboard list of open defects
+   oldest first with the days each has been open, computed in SQL.
+3. **Before and after.** A result with a location offers earlier inspections at
+   that road; linking two records shows them side by side and resolves the classes
+   the newer frame no longer contains. The rule is printed in the UI and in
+   `docs/ACADEMIC.md`.
+
 ## Queue for the next round (approved, not built)
 
-These are approved and designed but **not implemented**. Nothing in the app
-pretends to have them.
-
-1. **Road-type weighting.** A per-inspection choice of highway / arterial /
-   local, multiplying severity into a separate *priority* score. Priority must
-   stay a separate field from the severity label so the severity itself remains
-   explainable. Multipliers documented in `app/severity.py` and in
-   `docs/ACADEMIC.md`.
-2. **Open-defect age.** A defect stays open until a later inspection at the same
-   location no longer finds it. Needs an `open_since` / `resolved_at` column on
-   inspections, and a dashboard list of the oldest open High-severity items.
-3. **Before and after.** Link a new inspection to an earlier one at the same
-   location, show both side by side, and mark the earlier one resolved when the
-   new one no longer finds the defect.
 4. **Arabic and English UI** with a toggle. UI strings only; the documentation is
    not machine-translated.
 5. **Survey mode.** Upload a folder of photos of one road, get a ranked list by

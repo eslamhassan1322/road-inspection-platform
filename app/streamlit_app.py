@@ -175,6 +175,7 @@ def run_inspection(
     iou: float,
     source_type: str = "image",
     frame_index: int | None = None,
+    road_type: str = severity.DEFAULT_ROAD_TYPE,
 ) -> dict:
     """Detect, assess, draw and store one frame. Returns everything to display.
 
@@ -184,6 +185,7 @@ def run_inspection(
     """
     detections = detector.predict(image, frame_index=frame_index, conf=conf, iou=iou)
     assessment = severity.assess(detections, image.width, image.height)
+    priority_info = severity.priority(assessment.score, road_type)
     annotated = visualise.draw_detections(image, detections)
 
     detection_dicts = [item.as_dict(image.width, image.height) for item in detections]
@@ -202,6 +204,8 @@ def run_inspection(
         "severity_score": assessment.score,
         "severity_reasons": assessment.reasons,
         "recommendation": assessment.recommendation,
+        "road_type": priority_info["road_type"],
+        "priority_score": priority_info["priority_score"],
     }
 
     original_bytes = annotated_bytes = None
@@ -224,6 +228,7 @@ def run_inspection(
         "location": location,
         "detections": detection_dicts,
         "assessment": assessment,
+        "priority": priority_info,
         "annotated_image": annotated,
         "alt_text": visualise.describe_image(detections, image.width, image.height),
         "annotated_jpeg": image_to_jpeg(annotated) if not keep_image else annotated_bytes,
@@ -247,6 +252,8 @@ def result_record(result: dict) -> dict:
         "severity_score": assessment.score,
         "severity_reasons": assessment.reasons,
         "recommendation": assessment.recommendation,
+        "road_type": result["priority"]["road_type"],
+        "priority_score": result["priority"]["priority_score"],
         "image_width": None,
         "image_height": None,
         "model_weights": None,
@@ -276,6 +283,17 @@ def render_result(result: dict) -> None:
         muted("Alt text, identical to the description above the table: " + result["alt_text"])
     with right:
         severity_badge(assessment.level, assessment.score)
+        priority_info = result["priority"]
+        st.markdown(
+            f'<div class="rip-kv"><span>Priority score</span><span>{priority_info["priority_score"]:.1f}/100</span></div>'
+            f'<div class="rip-kv"><span>Road type</span><span>{priority_info["road_type_label"]} '
+            f'(x{priority_info["multiplier"]:.2f})</span></div>',
+            unsafe_allow_html=True,
+        )
+        muted(
+            "Severity describes the damage itself. Priority multiplies it by the road type, because the same "
+            "defect matters more where vehicles are faster: " + priority_info["reason"]
+        )
         st.markdown("**Why this level**")
         for reason in assessment.reasons:
             st.markdown(f"- {reason}")
@@ -329,6 +347,126 @@ def render_result(result: dict) -> None:
             mime="application/json",
             key=f"json-{result['inspection_id']}",
         )
+
+
+
+def road_type_input(key: str) -> str:
+    """Pick the road type. Multipliers are shown in the label, not hidden."""
+    labels = {
+        code: f'{entry["label"]} (x{entry["multiplier"]:.2f})'
+        for code, entry in severity.ROAD_TYPES.items()
+    }
+    choice = st.radio(
+        "Road type",
+        list(labels),
+        format_func=lambda code: labels[code],
+        horizontal=True,
+        key=f"road-type-{key}",
+        help=(
+            "Multiplies the severity into a priority score. A defect matters more where vehicles are faster. "
+            "The multipliers are a documented assumption, not a measurement."
+        ),
+    )
+    return choice
+
+
+def location_input(key: str) -> str:
+    """Type a new location or pick a previous one.
+
+    The typed text is what gets displayed; the stored matching key is the text
+    trimmed, lowercased and with spaces collapsed, so "Ring Road" and
+    "ring  road" are the same place without forcing a rigid list.
+    """
+    previous = database.list_locations(limit=50)
+    options = ["Type a new location"] + [
+        f'{row["location_display"]} ({row["inspections"]} inspection(s))' for row in previous
+    ]
+    choice = st.selectbox(
+        "Road location",
+        options,
+        index=0,
+        key=f"location-pick-{key}",
+        help="Used to group repeated reports of the same place. Nothing is geocoded.",
+    )
+    if choice == options[0]:
+        return st.text_input(
+            "New location (optional)",
+            placeholder="e.g. Ring Road, Maadi, Cairo",
+            key=f"location-text-{key}",
+        ).strip()
+    return previous[options.index(choice) - 1]["location_display"]
+
+
+def before_after_section(result: dict) -> None:
+    """Link this inspection to an earlier one at the same place and compare.
+
+    Resolution is never inferred from timing alone: the inspector chooses the
+    earlier record, and the rule applied is the one in
+    ``app.database.link_inspection`` - a class that the newer inspection does not
+    detect at all is resolved, a class it still detects stays open.
+    """
+    location_key = database.normalise_location(result.get("location"))
+    if not location_key:
+        muted("Add a location to this inspection to compare it with earlier visits to the same road.")
+        return
+
+    earlier = [
+        row for row in database.inspections_at_location(location_key, limit=20)
+        if row["id"] != result["inspection_id"]
+    ]
+    if not earlier:
+        muted("This is the first inspection recorded at this location, so there is nothing to compare it with yet.")
+        return
+
+    st.markdown("#### Before and after")
+    options = {
+        f'{row["report_reference"]} - {row["created_at"]} ({row["severity_level"]})': row["id"] for row in earlier
+    }
+    choice = st.selectbox("Compare with an earlier inspection at this location", list(options), key=f'ba-{result["inspection_id"]}')
+    earlier_id = options[choice]
+
+    if st.button("Link these two and check whether the defect is still there", key=f'link-{result["inspection_id"]}'):
+        outcome = database.link_inspection(result["inspection_id"], earlier_id)
+        st.session_state[f'link-outcome-{result["inspection_id"]}'] = outcome
+
+    outcome = st.session_state.get(f'link-outcome-{result["inspection_id"]}')
+    if outcome:
+        if outcome["resolved_classes"]:
+            st.success(
+                "Resolved: " + ", ".join(outcome["resolved_classes"])
+                + ". Not detected anywhere in this frame. Rule: a defect is resolved when a linked later "
+                "inspection finds no detection of that class."
+            )
+        if outcome["still_present_classes"]:
+            st.warning(
+                "Still present: " + ", ".join(outcome["still_present_classes"])
+                + ". Detected again in this inspection, so the defect stays open with a newer last-seen date."
+            )
+        if not outcome["resolved_classes"] and not outcome["still_present_classes"]:
+            st.info("Neither inspection detected any damage, so there was nothing to resolve.")
+
+    left, right = st.columns(2)
+    for column, inspection_id, title in ((left, earlier_id, "Earlier inspection"), (right, result["inspection_id"], "This inspection")):
+        record = database.get_inspection(inspection_id)
+        with column:
+            st.markdown(f"**{title}**")
+            if record is None:
+                st.error("That record could not be read.")
+                continue
+            if record.get("annotated_jpeg"):
+                st.image(record["annotated_jpeg"], caption=f'{record["report_reference"]}, annotated.', width="stretch")
+            elif record.get("original_jpeg"):
+                st.image(record["original_jpeg"], caption=f'{record["report_reference"]}, original image.', width="stretch")
+            else:
+                muted("No image stored with this record.")
+            severity_badge(record["severity_level"], record["severity_score"])
+            st.markdown(
+                f'<div class="rip-kv"><span>When</span><span>{record["created_at"]}</span></div>'
+                f'<div class="rip-kv"><span>Status</span><span>{record["status"]}</span></div>'
+                f'<div class="rip-kv"><span>Defects</span><span>{record["detection_count"]}</span></div>',
+                unsafe_allow_html=True,
+            )
+            st.dataframe(detections_to_dataframe(record["detections"]), hide_index=True, width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -440,6 +578,37 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
     else:
         muted("No inspection has a location recorded yet.")
 
+    st.markdown("#### Open defects, oldest first")
+    counts = database.defect_counts()
+    muted(
+        f"{counts['open']} open, {counts['resolved']} resolved. A defect stays on the register until a later "
+        "inspection at the same location, linked to the earlier record, stops detecting it. Age is counted from "
+        "the first inspection that found it, so this is the number that shows what has been waiting longest."
+    )
+    open_rows = database.open_defects(limit=20)
+    if open_rows:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Days open": row["days_open"],
+                        "Location": row["location_display"] or row["location_key"],
+                        "Defect": row["class_code"],
+                        "Description": class_description(row["class_code"]),
+                        "Severity": row["severity_level"],
+                        "Priority": round(row["priority_score"] or 0, 1),
+                        "First seen": row["first_seen_at"],
+                        "Last seen": row["last_seen_at"],
+                    }
+                    for row in open_rows
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        muted("No open defects are on the register yet.")
+
 
 # ---------------------------------------------------------------------------
 # page: new inspection
@@ -481,11 +650,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
 
     details_left, details_right = st.columns(2)
     with details_left:
-        location = st.text_input(
-            "Road location (optional)",
-            placeholder="e.g. Ring Road, Maadi, Cairo",
-            help="Used only to group repeated reports of the same place. Nothing is geocoded.",
-        )
+        location = location_input("inspect")
     with details_right:
         keep_image = st.checkbox(
             "Keep this image with the record",
@@ -497,6 +662,8 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
             ),
         )
 
+    road_type = road_type_input("inspect")
+
     clicked = st.button(
         "Run AI inspection",
         type="primary",
@@ -507,7 +674,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
     if clicked and image is not None:
         with st.spinner("Running the detector..."):
             try:
-                result = run_inspection(image, uploaded.name, location, keep_image, detector, conf, iou)
+                result = run_inspection(image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type)
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")
             except Exception as exc:  # noqa: BLE001 - shown to the user, not swallowed
@@ -518,6 +685,8 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
     if st.session_state.get("last_result"):
         st.divider()
         render_result(st.session_state["last_result"])
+        st.divider()
+        before_after_section(st.session_state["last_result"])
 
 
 # ---------------------------------------------------------------------------
@@ -679,6 +848,8 @@ def page_history() -> None:
                     "Location": row["location"] or "not given",
                     "Defects": row["detection_count"],
                     "Severity": f'{row["severity_level"]} ({row["severity_score"]:.0f}/100)',
+                    "Priority": round(row["priority_score"] or 0, 1),
+                    "Status": row["status"],
                     "Image kept": "yes" if row["has_image"] else "no",
                 }
                 for row in records
@@ -715,7 +886,10 @@ def page_history() -> None:
             f'<div class="rip-kv"><span>Source</span><span>{record["source_type"]}: {record["source_name"]}</span></div>'
             f'<div class="rip-kv"><span>Frame</span><span>{record["frame_index"] if record["frame_index"] is not None else "not applicable"}</span></div>'
             f'<div class="rip-kv"><span>Image size</span><span>{record["image_width"]} x {record["image_height"]} px</span></div>'
-            f'<div class="rip-kv"><span>Thresholds</span><span>{record["conf_threshold"]} conf / {record["iou_threshold"]} IoU</span></div>',
+            f'<div class="rip-kv"><span>Thresholds</span><span>{record["conf_threshold"]} conf / {record["iou_threshold"]} IoU</span></div>'
+            f'<div class="rip-kv"><span>Road type</span><span>{severity.road_type_label(record["road_type"])}</span></div>'
+            f'<div class="rip-kv"><span>Priority score</span><span>{(record["priority_score"] or 0):.1f}/100</span></div>'
+            f'<div class="rip-kv"><span>Status</span><span>{record["status"]}</span></div>',
             unsafe_allow_html=True,
         )
         st.markdown("**Reasons recorded at the time**")
