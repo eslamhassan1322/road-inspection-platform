@@ -115,10 +115,14 @@ CSS = f"""
      the message arrives before the parent is listening, and the drawing canvas
      then has no room to render. A minimum height here is a safety net; the
      component still grows beyond it if it reports a taller body. */
-  /* The title attribute is "<module>.<component name>", which depends on which
-     file declared the component, so match on the suffix instead of the whole
-     string. Getting this wrong is what left both components as zero-height
-     strips: the HTML loaded, but there was no box to draw it in. */
+  /* Both custom components below are switched off by default (see
+     LABELLING_PAGE_ENABLED and LIVE_CAMERA_ENABLED in streamlit_app.py).
+     When enabled they load their HTML but Streamlit renders the component
+     iframe at zero height, so nothing is visible or clickable. These rules
+     try to give the frame a height from the outside. They did NOT fix it when
+     tested on 2026-12-11: the iframe still measured 0px, so the height has to
+     come from the component protocol, not from CSS. Kept as a starting point
+     for whoever picks this up. */
   iframe[title$="annotator"] {{ min-height: 860px !important; height: 860px !important; }}
   iframe[title$="live_camera"] {{ min-height: 430px !important; height: 430px !important; }}
 
