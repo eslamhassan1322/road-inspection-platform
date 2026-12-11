@@ -68,14 +68,14 @@ def _point_figure(points: list[dict]):
                         point.get("detection_count") or 0,
                         round(float(point.get("severity_score") or 0), 1),
                         point.get("location") or "no location text",
-                        point.get("gps_source") or "unknown",
+                        geo.describe_source(point.get("gps_source")),
                     ]
                     for point in subset
                 ],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>%{customdata[1]}<br>"
                     "defects: %{customdata[2]}<br>severity: %{customdata[3]}/100<br>"
-                    "%{customdata[4]}<br>coordinate from: %{customdata[5]}<extra></extra>"
+                    "%{customdata[4]}<br>coordinate %{customdata[5]}<extra></extra>"
                 ),
             )
         )
@@ -181,6 +181,21 @@ def render() -> None:
                 width="stretch",
                 hide_index=True,
             )
+
+    if summary["positioned"]:
+        st.markdown("##### Where the coordinates came from")
+        st.caption(
+            "A coordinate is only as good as its source. A live device fix and a number typed from memory both become "
+            "points on this map, so the map says which is which."
+        )
+        st.dataframe(
+            [
+                {"source": geo.describe_source(row["gps_source"]), "inspections": row["inspections"]}
+                for row in database.gps_source_counts()
+            ],
+            width="stretch",
+            hide_index=True,
+        )
 
     st.markdown("##### Inspections by district")
     st.caption(

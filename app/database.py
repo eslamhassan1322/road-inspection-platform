@@ -866,3 +866,78 @@ def district_counts(db_path: Path | str | None = None) -> list[dict]:
             """
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------------------------
+# road condition: one row per road, from its inspections
+# ---------------------------------------------------------------------------
+
+def road_profiles(db_path: Path | str | None = None) -> list[dict]:
+    """Per road (normalised location), the per-inspection facts the index needs.
+
+    One query for the inspections and one for their detections, joined in Python,
+    so the index is computed from the same rows every other page shows. A road is
+    the normalised location key, which is how the defect register already groups
+    them; inspections with no location are grouped under an empty key and reported
+    separately rather than being dropped.
+    """
+    with connect(db_path) as connection:
+        inspections = connection.execute(
+            """
+            SELECT id, location_key, location, severity_score, detection_count, created_at
+            FROM inspections
+            ORDER BY id
+            """
+        ).fetchall()
+        detections = connection.execute(
+            """
+            SELECT inspection_id, class_code, COUNT(*) AS count, COALESCE(SUM(area_ratio), 0) AS area_share
+            FROM detections
+            GROUP BY inspection_id, class_code
+            """
+        ).fetchall()
+
+    by_inspection: dict[int, dict] = {}
+    for row in detections:
+        entry = by_inspection.setdefault(int(row["inspection_id"]), {"counts": {}, "area": 0.0})
+        entry["counts"][row["class_code"]] = int(row["count"])
+        entry["area"] += float(row["area_share"])
+
+    roads: dict[str, dict] = {}
+    for row in inspections:
+        key = row["location_key"] or ""
+        road = roads.setdefault(
+            key,
+            {"location_key": key, "location_display": row["location"] or "no location given", "inspections": []},
+        )
+        detail = by_inspection.get(int(row["id"]), {"counts": {}, "area": 0.0})
+        road["inspections"].append(
+            {
+                "id": int(row["id"]),
+                "class_counts": detail["counts"],
+                "area_share": detail["area"],
+                "severity_score": float(row["severity_score"] or 0.0),
+                "created_at": row["created_at"],
+                "detection_count": int(row["detection_count"] or 0),
+            }
+        )
+    return sorted(roads.values(), key=lambda road: road["location_key"])
+
+
+def gps_source_counts(db_path: Path | str | None = None) -> list[dict]:
+    """How many positioned inspections came from each provenance value.
+
+    Counted over positioned rows only: a record with no coordinate has no source to
+    report, and mixing the two would make the table add up to more than the map shows.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT COALESCE(NULLIF(TRIM(gps_source), ''), '') AS gps_source, COUNT(*) AS inspections
+            FROM inspections
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+            GROUP BY 1
+            ORDER BY inspections DESC
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]

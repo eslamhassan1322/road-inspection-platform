@@ -48,3 +48,17 @@ def test_geojson_uses_longitude_latitude_order_and_skips_unplaced_records():
     assert feature["geometry"]["coordinates"] == [31.2241, 30.0459]  # GeoJSON is lon, lat
     assert feature["properties"]["report_reference"] == "RIP-1"
     json.dumps(payload)  # must be serialisable for the download button
+
+
+def test_the_three_coordinate_sources_are_named_in_plain_words():
+    assert geo.describe_source("exif") == "from the photo"
+    assert geo.describe_source("manual") == "typed by the inspector"
+    assert geo.describe_source("device") == "from the device"
+    assert geo.describe_source(None) == "source not recorded"
+
+
+def test_an_unknown_source_is_not_stored_as_if_it_were_real():
+    assert geo.normalise_source("device") == "device"
+    assert geo.normalise_source(" EXIF ") == "exif"
+    assert geo.normalise_source("somewhere") is None
+    assert geo.normalise_source(None) is None

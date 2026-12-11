@@ -24,6 +24,37 @@ from datetime import datetime, timezone
 # streets, large enough that a handful of inspections land in one cell.
 HEATMAP_CELL_DEGREES = 0.01
 
+# Where a coordinate came from. Three sources, and they are not interchangeable: a
+# photo's EXIF block, a person typing the numbers, and a live fix from the device at
+# capture time. The map shows these in plain words so a reviewer can judge how
+# precise a point is likely to be.
+SOURCE_LABELS = {
+    "exif": "from the photo",
+    "manual": "typed by the inspector",
+    "device": "from the device",
+}
+KNOWN_SOURCES = tuple(SOURCE_LABELS)
+
+
+def describe_source(source: str | None) -> str:
+    """Plain words for a stored provenance value, and an honest fallback."""
+    if not source:
+        return "source not recorded"
+    return SOURCE_LABELS.get(str(source), f"unrecognised source ({source})")
+
+
+def normalise_source(source: str | None) -> str | None:
+    """Keep only the three known provenance values, so a typo cannot be stored.
+
+    Older records already hold "exif" and "manual" and stay valid. Anything else
+    becomes None rather than a fourth invented value, and the map says the source was
+    not recorded.
+    """
+    if source is None:
+        return None
+    value = str(source).strip().lower()
+    return value if value in SOURCE_LABELS else None
+
 
 def valid_coordinate(latitude: float | None, longitude: float | None) -> bool:
     """True when both values exist and are inside the real range of the Earth."""

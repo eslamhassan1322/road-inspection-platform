@@ -49,6 +49,7 @@ from app import (  # noqa: E402
     labelling,
     labelling_page,
     map_page,
+    rci_page,
     reports,
     severity,
     styles,
@@ -241,7 +242,7 @@ def coordinate_input(key: str, detected: tuple[float, float] | None) -> tuple[fl
     elif latitude_text.strip() or longitude_text.strip():
         st.error("A coordinate needs both latitude and longitude, or neither.")
         return None, None, None
-    return latitude, longitude, source
+    return latitude, longitude, geo.normalise_source(source)
 
 
 def district_input(key: str) -> str:
@@ -1117,6 +1118,24 @@ def page_map() -> None:
 
 
 # ---------------------------------------------------------------------------
+# page: road condition index
+# ---------------------------------------------------------------------------
+
+def page_road_condition() -> None:
+    """Rank roads by the project's Road Condition Index and show its arithmetic."""
+    page_header(
+        "Road condition index",
+        "One 0-100 score per road, from its own inspections, with every component visible.",
+    )
+    notice(
+        "<strong>A project-defined index, not a certified engineering standard.</strong> It is computed from this "
+        "project's severity rule and the weights printed on the page. It has not been calibrated against the PCI, the "
+        "IRI or the Egyptian road condition survey, and the bands are this project's own."
+    )
+    rci_page.render()
+
+
+# ---------------------------------------------------------------------------
 # page: video (optional extra)
 # ---------------------------------------------------------------------------
 
@@ -1748,6 +1767,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
             "About",
         ]
         pages.insert(1, "Map and location")
+        pages.insert(2, "Road condition index")
         pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
@@ -1810,6 +1830,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Road condition index":
+        page_road_condition()
     elif page == "Map and location":
         page_map()
     elif page == "Survey mode":
