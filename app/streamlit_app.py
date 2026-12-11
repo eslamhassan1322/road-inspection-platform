@@ -51,6 +51,7 @@ from app import (  # noqa: E402
     map_page,
     quality,
     rci_page,
+    trends_page,
     reports,
     severity,
     styles,
@@ -1156,6 +1157,23 @@ def page_road_condition() -> None:
 
 
 # ---------------------------------------------------------------------------
+# page: road trends
+# ---------------------------------------------------------------------------
+
+def page_trends() -> None:
+    """Show how one road changed between inspections, without claiming repairs."""
+    page_header(
+        "Road trends",
+        "Condition over time for one road, what is new, what persists, and what is no longer detected.",
+    )
+    notice(
+        "A defect that the latest inspection does not detect is reported as <strong>not detected</strong>, never as "
+        "repaired. The model missing a defect is not evidence that it was fixed; only a person can confirm a repair."
+    )
+    trends_page.render()
+
+
+# ---------------------------------------------------------------------------
 # page: video (optional extra)
 # ---------------------------------------------------------------------------
 
@@ -1788,6 +1806,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         ]
         pages.insert(1, "Map and location")
         pages.insert(2, "Road condition index")
+        pages.insert(3, "Road trends")
         pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
@@ -1850,6 +1869,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Road trends":
+        page_trends()
     elif page == "Road condition index":
         page_road_condition()
     elif page == "Map and location":

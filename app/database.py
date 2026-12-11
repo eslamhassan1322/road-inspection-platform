@@ -941,3 +941,85 @@ def gps_source_counts(db_path: Path | str | None = None) -> list[dict]:
             """
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def road_history(location_key: str, db_path: Path | str | None = None) -> list[dict]:
+    """Every inspection at one road, oldest first, with its class presence.
+
+    This is what a trend needs: one row per inspection with when it happened, how bad
+    it was, and which classes were detected in it. The class list comes from the
+    detections table, so it is the same evidence the register and the reports use.
+    """
+    with connect(db_path) as connection:
+        inspections = connection.execute(
+            """
+            SELECT id, report_reference, created_at, source_name, severity_level, severity_score,
+                   priority_score, detection_count, road_type
+            FROM inspections
+            WHERE COALESCE(location_key, '') = ?
+            ORDER BY id
+            """,
+            (location_key or "",),
+        ).fetchall()
+        rows = connection.execute(
+            """
+            SELECT i.id AS inspection_id, d.class_code, COUNT(*) AS count
+            FROM inspections i JOIN detections d ON d.inspection_id = i.id
+            WHERE COALESCE(i.location_key, '') = ?
+            GROUP BY i.id, d.class_code
+            """,
+            (location_key or "",),
+        ).fetchall()
+
+    per_inspection: dict[int, dict[str, int]] = {}
+    for row in rows:
+        per_inspection.setdefault(int(row["inspection_id"]), {})[row["class_code"]] = int(row["count"])
+
+    history = []
+    for row in inspections:
+        item = dict(row)
+        item["class_counts"] = per_inspection.get(int(row["id"]), {})
+        item["area_share"] = 0.0
+        history.append(item)
+    return history
+
+
+def class_change(history: list[dict]) -> list[dict]:
+    """Which classes are new, still there, or no longer detected since the last visit.
+
+    "No longer detected" is exactly that and nothing more. It is **not** "repaired":
+    the model failing to find a defect is not evidence that somebody fixed it, and
+    only a person can confirm a repair. The interface repeats that sentence.
+    """
+    if len(history) < 2:
+        # With one inspection there is no earlier visit to compare against, so
+        # calling everything new would invent a change nobody observed.
+        return []
+    latest = history[-1]
+    earlier = history[:-1]
+    latest_counts = latest.get("class_counts") or {}
+    classes = sorted({code for item in history for code in (item.get("class_counts") or {})})
+
+    changes = []
+    for code in classes:
+        seen_before = [item for item in earlier if code in (item.get("class_counts") or {})]
+        in_latest = code in latest_counts
+        if in_latest and not seen_before:
+            status = "new"
+        elif in_latest and seen_before:
+            status = "persisting"
+        elif not in_latest and seen_before:
+            status = "not detected in the latest inspection"
+        else:
+            continue
+        changes.append(
+            {
+                "class_code": code,
+                "status": status,
+                "in_latest": int(latest_counts.get(code, 0)),
+                "earlier_inspections": len(seen_before),
+                "first_seen": seen_before[0]["created_at"] if seen_before else latest["created_at"],
+                "last_seen_before": seen_before[-1]["created_at"] if seen_before else None,
+            }
+        )
+    return changes
