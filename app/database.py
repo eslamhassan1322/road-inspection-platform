@@ -66,7 +66,38 @@ CREATE TABLE IF NOT EXISTS inspections (
     latitude         REAL,
     longitude        REAL,
     gps_source       TEXT,
-    district         TEXT
+    district         TEXT,
+    app_version      TEXT,
+    model_version    TEXT,
+    dataset_version  TEXT,
+    checkpoint_id    TEXT,
+    segment_id       INTEGER
+);
+
+-- A road is a named, durable identity for a stretch of carriageway. Inspections
+-- attach to it (and optionally to a segment of it) so history no longer depends on
+-- the exact string somebody typed into a location box.
+CREATE TABLE IF NOT EXISTS roads (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    name_key     TEXT NOT NULL UNIQUE,
+    district     TEXT,
+    road_type    TEXT,
+    notes        TEXT,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS road_segments (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    road_id      INTEGER NOT NULL REFERENCES roads(id) ON DELETE CASCADE,
+    label        TEXT NOT NULL,
+    start_lat    REAL,
+    start_lon    REAL,
+    end_lat      REAL,
+    end_lon      REAL,
+    notes        TEXT,
+    created_at   TEXT NOT NULL,
+    UNIQUE (road_id, label)
 );
 
 -- A survey is one pass along one road: several photos, analysed together, with
@@ -143,6 +174,11 @@ _ADDED_COLUMNS = [
     ("longitude", "REAL"),
     ("gps_source", "TEXT"),
     ("district", "TEXT"),
+    ("app_version", "TEXT"),
+    ("model_version", "TEXT"),
+    ("dataset_version", "TEXT"),
+    ("checkpoint_id", "TEXT"),
+    ("segment_id", "INTEGER"),
 ]
 
 
@@ -199,8 +235,9 @@ def save_inspection(
                 imgsz, conf_threshold, iou_threshold, image_width, image_height,
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
-                linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
+                app_version, model_version, dataset_version, checkpoint_id, segment_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -230,6 +267,11 @@ def save_inspection(
                 record.get("longitude"),
                 record.get("gps_source"),
                 (record.get("district") or "").strip() or None,
+                record.get("app_version"),
+                record.get("model_version"),
+                record.get("dataset_version"),
+                record.get("checkpoint_id"),
+                record.get("segment_id"),
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -1023,3 +1065,147 @@ def class_change(history: list[dict]) -> list[dict]:
             }
         )
     return changes
+
+
+# ---------------------------------------------------------------------------
+# roads and segments: a durable identity for a stretch of road
+# ---------------------------------------------------------------------------
+
+def create_road(
+    name: str,
+    district: str | None = None,
+    road_type: str | None = None,
+    notes: str | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    """Create a road, or return the existing one with the same normalised name.
+
+    Returning the existing id rather than failing keeps the interface simple: typing a
+    road that already exists selects it instead of raising an error, and the unique
+    key on the normalised name is what stops two spellings becoming two roads.
+    """
+    clean = (name or "").strip()
+    if not clean:
+        raise ValueError("A road needs a name.")
+    key = normalise_location(clean) or clean.lower()
+    with connect(db_path) as connection:
+        existing = connection.execute("SELECT id FROM roads WHERE name_key = ?", (key,)).fetchone()
+        if existing:
+            return int(existing["id"])
+        cursor = connection.execute(
+            "INSERT INTO roads (name, name_key, district, road_type, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                clean,
+                key,
+                (district or "").strip() or None,
+                road_type,
+                (notes or "").strip() or None,
+                datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def create_segment(
+    road_id: int,
+    label: str,
+    start: tuple[float, float] | None = None,
+    end: tuple[float, float] | None = None,
+    notes: str | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    """Add a segment to a road. Coordinates are optional and never invented."""
+    clean = (label or "").strip()
+    if not clean:
+        raise ValueError("A segment needs a label.")
+    with connect(db_path) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO road_segments (road_id, label, start_lat, start_lon, end_lat, end_lon, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(road_id),
+                clean,
+                start[0] if start else None,
+                start[1] if start else None,
+                end[0] if end else None,
+                end[1] if end else None,
+                (notes or "").strip() or None,
+                datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def list_roads(db_path: Path | str | None = None) -> list[dict]:
+    """Every road with its segment count and how many inspections point at it."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT r.*,
+                   (SELECT COUNT(*) FROM road_segments s WHERE s.road_id = r.id) AS segments,
+                   (SELECT COUNT(*) FROM inspections i WHERE i.segment_id IN
+                        (SELECT id FROM road_segments s WHERE s.road_id = r.id)) AS inspections
+            FROM roads r
+            ORDER BY r.name
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_segments(road_id: int | None = None, db_path: Path | str | None = None) -> list[dict]:
+    """Segments, optionally for one road, with how many inspections each holds."""
+    with connect(db_path) as connection:
+        if road_id is None:
+            rows = connection.execute(
+                """
+                SELECT s.*, r.name AS road_name,
+                       (SELECT COUNT(*) FROM inspections i WHERE i.segment_id = s.id) AS inspections
+                FROM road_segments s JOIN roads r ON r.id = s.road_id
+                ORDER BY r.name, s.label
+                """
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """
+                SELECT s.*, r.name AS road_name,
+                       (SELECT COUNT(*) FROM inspections i WHERE i.segment_id = s.id) AS inspections
+                FROM road_segments s JOIN roads r ON r.id = s.road_id
+                WHERE s.road_id = ?
+                ORDER BY s.label
+                """,
+                (int(road_id),),
+            ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def segment_history(segment_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """Inspections attached to one segment, oldest first, with their classes."""
+    with connect(db_path) as connection:
+        inspections = connection.execute(
+            """
+            SELECT id, report_reference, created_at, source_name, severity_level, severity_score,
+                   priority_score, detection_count, road_type
+            FROM inspections WHERE segment_id = ? ORDER BY id
+            """,
+            (int(segment_id),),
+        ).fetchall()
+        rows = connection.execute(
+            """
+            SELECT d.inspection_id, d.class_code, COUNT(*) AS count
+            FROM detections d JOIN inspections i ON i.id = d.inspection_id
+            WHERE i.segment_id = ? GROUP BY d.inspection_id, d.class_code
+            """,
+            (int(segment_id),),
+        ).fetchall()
+    per_inspection: dict[int, dict[str, int]] = {}
+    for row in rows:
+        per_inspection.setdefault(int(row["inspection_id"]), {})[row["class_code"]] = int(row["count"])
+    history = []
+    for row in inspections:
+        item = dict(row)
+        item["class_counts"] = per_inspection.get(int(row["id"]), {})
+        item["area_share"] = 0.0
+        history.append(item)
+    return history

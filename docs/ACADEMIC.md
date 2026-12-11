@@ -231,12 +231,22 @@ visits are never assumed to be the same road.
 Locations are matched on a normalised key - trimmed, lowercased, internal
 whitespace collapsed - while the text the inspector typed is kept for display.
 "Ring Road" and "ring  road" are therefore the same place without forcing a rigid
-list. Nothing is geocoded and no coordinates are stored or invented.
+list. No text is geocoded: a location string never becomes a coordinate.
+
+Coordinates are stored separately and only when there is a real source for them -
+the photo's own EXIF GPS block, a value typed by the inspector, or (on a device that
+takes a fix) a live position - and each record keeps which of those it came from.
+An inspection without a coordinate is a normal record: it is counted on the map page
+and left off the map, never placed by guesswork.
 
 ## 13. Web Application Implementation
 
-Eight pages: Dashboard, New inspection, Camera snapshot, Live camera (optional),
-Video (optional), History, Reports, About.
+Fifteen pages are in the navigation: Dashboard, Map and location, Road condition
+index, Road trends, Roads and segments, Labelling (Egyptian set), Survey mode, New
+inspection, Camera snapshot, Video (optional), History, Reports, Threshold trade-off,
+Model card and About. A sixteenth page, Live camera, is written but hidden behind a flag because its
+component does not render in this Streamlit version; that is recorded in the testing
+report rather than presented as a working feature.
 
 - The dashboard is SQL aggregates over the inspection table. An empty database
   shows zeros, never example data.
@@ -306,6 +316,36 @@ of them: two implementations of the same detection path would be two places for 
 numbers to disagree, which is exactly how the red/blue channel defect described in
 the testing report reached both front ends at once and was fixed in one place.
 
+## 13d. Road identity, version stamps and trends
+
+**Why a road needs an identity.** The first version of this project grouped a road by
+the location text an inspector typed, normalised to lower case with collapsed spaces.
+That is enough to join "Ring Road" with "ring  road", but it is still a string: a
+typo, an abbreviation or a different transliteration splits one carriageway into two
+histories. The project therefore keeps roads and road segments as records of their
+own. A road has a name, a normalised key that is unique, a district and a road type;
+a segment belongs to a road, carries a label and optionally a start and end
+coordinate. An inspection may point at a segment, and the trends page can group by
+that segment instead of by text. Nothing is geocoded and no coordinate is invented: a
+segment without coordinates simply has none.
+
+**Why every inspection carries a version stamp.** A stored detection is only
+reproducible if the record says what produced it. Each inspection stores the
+application version, the model version label, the dataset version label, a checkpoint
+identifier made of the file name and the first eight characters of its SHA-256, the
+confidence threshold, the image size and the timestamp. The checkpoint hash is what
+distinguishes two files both called `best.pt`. When a version file does not exist the
+stored value is the word `unversioned`, not a plausible-looking guess: a record that
+says "unversioned" is telling the truth, and a fabricated version would be worse than
+no version at all.
+
+**Why the trend page refuses to say "repaired".** A class that the latest inspection
+does not detect is reported as "not detected in the latest inspection". The model
+missing a crack is not evidence that somebody fixed it; absence of evidence is being
+reported as absence of evidence. The repair claim is reserved for the human review
+workflow, where a person confirms it, and the wording is enforced in code with a test
+that asserts the word never appears in the computed status.
+
 ## 14. Results and Discussion
 
 What has been demonstrated:
@@ -359,7 +399,10 @@ What has not been demonstrated and must be measured by you:
 
 - A severity model trained on real severity labels, if a labelled dataset is
   ever available.
-- GPS capture on a phone, so records carry coordinates and can be shown on a map.
+- A live GPS fix from the device on Android, so an inspection taken in the field
+  records its own position without the inspector typing it. The schema already
+  stores that case as the `device` source; the Android application is merged
+  separately and is not in this repository yet.
 - A proper streaming pipeline (WebRTC) for live inspection at video rate.
 - Export of inspection records to a shared server so several inspectors can work
   on one dataset.

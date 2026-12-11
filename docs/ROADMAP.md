@@ -40,10 +40,10 @@ Status lives in `TASK_STATE.md`; this file carries the plan.
 | Item | Status | Where it stands |
 | --- | --- | --- |
 | GPS and GIS | Tested | Coordinates from photo EXIF or typed by a person, stored with provenance (`exif`, `manual`, `device`). Map page with severity colours, defect density grid, district counts, GeoJSON export. Records without coordinates are counted, never placed. |
-| Road segments and GPS tracking | Not Started | No segmentation of a road into segments, no continuous tracking. |
+| Road segments and GPS tracking | In Progress | Roads and segments exist with a stable identity: a road name is normalised, segments carry an optional start and end, and inspections attach to a segment (`tests/test_roads.py`). Continuous GPS tracking along a segment is Not Started. |
 | Road Condition Index | Tested | 0-100 per road, four weighted components, bands as specified. Documented as a project-defined index, not an engineering standard. |
 | Image quality assessment | Tested | Blur, brightness, glare and resolution checked before inference, with the thresholds printed on the page and in `app/quality.py`. The warning does not block the analysis. |
-| Historical monitoring | Not Started | Before/after linking and the defect register exist; a condition-over-time view and new/persisting/no-longer-detected classification do not. |
+| Historical monitoring | Tested | Road trends page: condition over time, and new / persisting / not detected in the latest inspection per class, with no repair claim anywhere. `tests/test_trends.py`. Road segments are still typed strings, which is the next item. |
 | Human-in-the-loop review | Not Started | Nothing yet: no confirm/reject, no class correction, no box adjustment, no audit trail. |
 | Egyptian dataset management, experiments A and B | In Progress | The labelling page writes YOLO labels and the Egyptian evaluation mode exists. Experiment A and B definitions and results do not. |
 | Road safety risk alerts with statuses | Not Started | Statuses required: Pending, Under Review, Action Required, Resolved. |

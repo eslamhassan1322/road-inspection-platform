@@ -51,7 +51,9 @@ from app import (  # noqa: E402
     map_page,
     quality,
     rci_page,
+    roads_page,
     trends_page,
+    versions,
     reports,
     severity,
     styles,
@@ -247,6 +249,29 @@ def coordinate_input(key: str, detected: tuple[float, float] | None) -> tuple[fl
     return latitude, longitude, geo.normalise_source(source)
 
 
+def segment_input(key: str) -> int | None:
+    """Pick a road segment for this inspection, or none.
+
+    A segment is optional: an inspector in a hurry can still save a record with a
+    typed location. Choosing one is what makes the history attach to a stable
+    identity instead of a string.
+    """
+    segments = database.list_segments()
+    if not segments:
+        return None
+    labels = {0: "No segment (location text only)"}
+    for segment in segments:
+        labels[segment["id"]] = f'{segment["road_name"]} - {segment["label"]}'
+    choice = st.selectbox(
+        "Road segment (optional)",
+        list(labels),
+        format_func=lambda value: labels[value],
+        key=f"segment-pick-{key}",
+        help="Segments are created on the Roads and segments page.",
+    )
+    return None if choice == 0 else int(choice)
+
+
 def district_input(key: str) -> str:
     """The district an inspection belongs to, typed by the inspector.
 
@@ -284,6 +309,7 @@ def run_inspection(
     longitude: float | None = None,
     gps_source: str | None = None,
     district: str | None = None,
+    segment_id: int | None = None,
 ) -> dict:
     """Detect, assess, draw and store one frame. Returns everything to display.
 
@@ -320,7 +346,11 @@ def run_inspection(
         "longitude": longitude,
         "gps_source": gps_source,
         "district": district,
+        "segment_id": segment_id,
     }
+    # What produced this record, stamped at save time: application build, model and
+    # dataset versions, and a hash of the checkpoint itself.
+    record.update(versions.stamp(detector.weights_path))
 
     original_bytes = annotated_bytes = None
     if keep_image:
@@ -801,6 +831,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
         latitude, longitude, gps_source = coordinate_input("inspect", detected)
     with coordinate_right:
         district = district_input("inspect")
+        segment_id = segment_input("inspect")
 
     clicked = st.button(
         tr("Run AI inspection"),
@@ -815,6 +846,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
                 result = run_inspection(
                     image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
                     latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
+                    segment_id=segment_id,
                 )
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")
@@ -1174,6 +1206,23 @@ def page_trends() -> None:
 
 
 # ---------------------------------------------------------------------------
+# page: roads and segments
+# ---------------------------------------------------------------------------
+
+def page_roads() -> None:
+    """Create the roads and segments inspections attach to."""
+    page_header(
+        "Roads and segments",
+        "Give a stretch of road a stable identity, so its history does not depend on how a location was typed.",
+    )
+    notice(
+        "A road name is normalised before it is matched, so \"Ring Road\" and \"ring  road\" become one road. Segment "
+        "coordinates are optional and are never invented."
+    )
+    roads_page.render()
+
+
+# ---------------------------------------------------------------------------
 # page: video (optional extra)
 # ---------------------------------------------------------------------------
 
@@ -1454,6 +1503,7 @@ def page_history() -> None:
         st.error("That record could not be read.")
         return
 
+    muted("Produced by: " + versions.describe(record) + ".")
     left, right = st.columns([1.2, 1])
     with left:
         if record["annotated_jpeg"]:
@@ -1807,6 +1857,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         pages.insert(1, "Map and location")
         pages.insert(2, "Road condition index")
         pages.insert(3, "Road trends")
+        pages.insert(4, "Roads and segments")
         pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
@@ -1869,6 +1920,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Roads and segments":
+        page_roads()
     elif page == "Road trends":
         page_trends()
     elif page == "Road condition index":

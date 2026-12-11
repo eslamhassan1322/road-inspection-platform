@@ -24,17 +24,36 @@ from app import database, rci
 
 def render() -> None:
     """Pick a road and show its history, its trend and what changed."""
+    segments = [segment for segment in database.list_segments() if segment["inspections"]]
     roads = database.road_profiles()
-    if not roads:
+    if not roads and not segments:
         st.info("No inspections recorded yet, so no road has a history.")
         return
 
-    labels = {
-        index: f"{road['location_display']} ({len(road['inspections'])} inspection(s))" for index, road in enumerate(roads)
-    }
-    choice = st.selectbox("Road", list(labels), format_func=lambda index: labels[index], key="trends-road")
-    road = roads[choice]
-    history = database.road_history(road["location_key"])
+    mode = "Road (typed location)"
+    if segments:
+        mode = st.radio(
+            "Group by",
+            ["Road (typed location)", "Road segment"],
+            horizontal=True,
+            key="trends-mode",
+            help="A segment is the stable identity: it survives a differently typed location on a later visit.",
+        )
+
+    if mode == "Road segment":
+        labels = {segment["id"]: f'{segment["road_name"]} - {segment["label"]} ({segment["inspections"]})' for segment in segments}
+        choice = st.selectbox("Segment", list(labels), format_func=lambda value: labels[value], key="trends-segment")
+        history = database.segment_history(choice)
+        title = labels[choice]
+    else:
+        labels = {
+            index: f"{road['location_display']} ({len(road['inspections'])} inspection(s))" for index, road in enumerate(roads)
+        }
+        choice = st.selectbox("Road", list(labels), format_func=lambda index: labels[index], key="trends-road")
+        history = database.road_history(roads[choice]["location_key"])
+        title = labels[choice]
+
+    st.caption(f"Showing {title}.")
 
     if len(history) < 2:
         st.warning(

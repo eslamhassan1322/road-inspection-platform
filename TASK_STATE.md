@@ -137,7 +137,7 @@ exists for it.
 | 1 | GPS and GIS | Tested | Map, density grid, districts, GeoJSON, provenance table; unit tests for parsing, validation, grid and export |
 | 1 | Road Condition Index | Tested | `tests/test_rci.py`; page browser-tested |
 | 1 | Image quality assessment | Tested | `tests/test_quality.py`; browser test showed the blur warning with its measured numbers |
-| 1 | Historical monitoring | Not Started | Before/after linking exists; the condition-over-time view does not |
+| 1 | Historical monitoring | Tested | Road trends page: condition over time, new / persisting / not detected per class, with no repair claim; `tests/test_trends.py` |
 | 1 | Human-in-the-loop review | Not Started | - |
 | 1 | Egyptian experiments A and B | In Progress | Labelling and Egyptian evaluation exist; the experiments do not |
 | 1 | Risk alerts, uncertainty, video tracking, backup/sync | Not Started | - |
@@ -151,7 +151,7 @@ exists for it.
   then evaluated it. **The numbers from that run are meaningless and are not
   recorded here or anywhere else in the repository.** They exist only to show
   that the pipeline executes.
-- 30 unit tests pass (`python -m pytest tests -q`).
+- 90 unit tests pass (`python -m pytest tests -q`), plus the desktop suite (`python -m pytest desktop/tests -q`: 17 passed, 1 skipped).
 - Drove the running application in a real browser: dashboard, upload, invalid
   file, result, history, reports, about, camera snapshot. Screenshots were
   inspected, and two visual defects were found and fixed (an invisible button
