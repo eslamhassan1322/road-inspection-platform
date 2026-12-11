@@ -708,117 +708,220 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
 # ---------------------------------------------------------------------------
 
 def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
-    """Sample a video and inspect frames. An addition beyond the approved aims."""
+    """Analyse a clip and store one inspection record for it.
+
+    The clip is sampled rather than read frame by frame, analysed a few frames at
+    a time so the progress bar moves and Stop works, and summarised into a single
+    record: the best detection of each class across the clip, with the severity of
+    the worst frame.
+    """
     page_header(
         "Video analysis (optional extra)",
-        "Sample a video and inspect individual frames. This goes beyond the project's approved objectives.",
+        "Sample a road clip, inspect frames, and store one inspection record for the whole clip.",
     )
     notice(
-        "This page is an addition. The approved project scope covers single images, so if it is kept in the final "
-        "demonstration it needs its own justification to the committee. Every analysed frame is stored as its own "
-        "inspection record, tagged with its frame number."
+        "This page is an addition: the approved project scope covers single images, so if it stays in the final "
+        "demonstration it needs its own justification to the committee. A clip produces <strong>one</strong> record, "
+        "not one per frame, and each detection in it is labelled with the frame it came from."
     )
 
     if not status["available"]:
         notice(f"<strong>{tr('Model inference is unavailable.')}</strong> " + status["reason"])
         return
 
-    uploaded = st.file_uploader("Road video", type=config.ALLOWED_VIDEO_TYPES, accept_multiple_files=False)
-    left, right = st.columns(2)
-    with left:
-        sample_fps = st.slider("Frames analysed per second", 0.2, 5.0, 1.0, 0.2,
-                               help="Consecutive frames of a road look alike, so the video is sampled rather than read frame by frame.")
-    with right:
-        max_frames = st.slider("Maximum frames to analyse", 5, 120, 20, 5,
-                               help="A hard cap so a long video cannot occupy the machine for hours.")
+    session = st.session_state.get("video_session")
 
-    location = st.text_input("Road location (optional)", key="video_location", placeholder="e.g. 26th of July Corridor")
+    if session is None:
+        uploaded = st.file_uploader("Road video", type=config.ALLOWED_VIDEO_TYPES, accept_multiple_files=False)
+        left, right = st.columns(2)
+        with left:
+            sample_fps = st.slider(
+                "Frames analysed per second", 0.2, 5.0, 1.0, 0.2,
+                help="Consecutive frames of a road look alike, so the clip is sampled rather than read frame by frame.",
+            )
+        with right:
+            max_frames = st.slider(
+                "Maximum frames to analyse", 5, 120, 20, 5,
+                help="A hard cap, so a long clip cannot occupy the machine.",
+            )
+        location = st.text_input("Road location (optional)", key="video_location", placeholder="e.g. 26th of July Corridor")
 
-    if uploaded is not None:
-        size_mb = len(uploaded.getvalue()) / (1024 * 1024)
-        if size_mb > config.MAX_VIDEO_MB:
-            st.error(f"This video is {size_mb:.0f} MB, over the {config.MAX_VIDEO_MB} MB limit. Trim it first.")
-            return
+        if uploaded is not None:
+            size_mb = len(uploaded.getvalue()) / (1024 * 1024)
+            muted(
+                f"{uploaded.name}: {size_mb:.1f} MB. Limits: {config.MAX_VIDEO_MB} MB and "
+                f"{config.MAX_VIDEO_SECONDS} s of clip."
+            )
 
-    run = st.button(tr("Analyse video"), type="primary", disabled=uploaded is None)
-    if not run or uploaded is None:
+        if st.button("Analyse video", type="primary", disabled=uploaded is None):
+            size_mb = len(uploaded.getvalue()) / (1024 * 1024)
+            if size_mb > config.MAX_VIDEO_MB:
+                st.error(f"This clip is {size_mb:.0f} MB, over the {config.MAX_VIDEO_MB} MB limit. Trim it first.")
+                return
+            try:
+                from app.video import VideoSession
+
+                st.session_state["video_session"] = VideoSession(
+                    uploaded.getvalue(),
+                    sample_fps=sample_fps,
+                    max_frames=max_frames,
+                    max_duration_s=config.MAX_VIDEO_SECONDS,
+                )
+                st.session_state["video_name"] = uploaded.name
+                # A separate key: "video_location" belongs to the text input, and
+                # Streamlit refuses to let a widget's own key be written after the
+                # widget exists.
+                st.session_state["video_location_saved"] = location
+            except Exception as exc:  # noqa: BLE001 - shown to the user, never swallowed
+                st.error(f"The clip could not be opened: {exc}")
+                return
+            st.rerun()
         return
 
-    from app.video import analyse_video
-
-    progress = st.progress(0.0, text="Decoding the video...")
-
-    def on_frame(done: int, total: int) -> None:
-        progress.progress(min(1.0, done / max(1, total)), text=f"Analysed {done} of up to {total} frames...")
-
-    try:
-        with st.spinner("Sampling frames and running the detector..."):
-            outcome = analyse_video(uploaded.getvalue(), detector, sample_fps=sample_fps, max_frames=max_frames, progress_callback=on_frame)
-    except Exception as exc:  # noqa: BLE001 - reported to the user
-        progress.empty()
-        st.error(f"The video could not be analysed: {exc}")
-        return
-
-    progress.empty()
-    frames = outcome["frames"]
-    info = outcome["info"]
-    st.success(
-        f"Analysed {len(frames)} frame(s) from a {info['duration_s']:.1f} s video "
-        f"({info['width']}x{info['height']} at {info['fps']:.0f} fps), sampling {outcome['settings']['sample_fps']} frame(s) per second."
+    # --- a clip is in progress -------------------------------------------
+    progress = st.progress(
+        session.fraction,
+        text=f"Analysing frame {len(session.frames)} of up to {session.planned_frames}...",
     )
+    muted(
+        f"{st.session_state.get('video_name', 'clip')} - {session.info['width']}x{session.info['height']} at "
+        f"{session.info['fps']:.0f} fps, {session.info['duration_s']:.1f} s. Sampling "
+        f"{session.native_fps / session.step_size:.2f} frame(s) per second, cap {session.max_frames} frames."
+    )
+    stop = st.button("Stop and keep what has been analysed", key="video-stop")
 
-    results = []
-    for frame in frames:
-        result = run_inspection(
-            frame.image,
-            uploaded.name,
-            location,
-            keep_image=False,
-            detector=detector,
-            conf=conf,
-            iou=iou,
-            source_type="video",
-            frame_index=frame.frame_index,
+    if stop:
+        session.stop()
+    elif not session.finished:
+        session.step(detector, conf, iou, chunk=4)
+        if not session.finished:
+            st.rerun()
+
+    if not session.finished:
+        return
+
+    # --- finished or stopped: summarise into one record -------------------
+    summary = session.summary()
+    session.close()
+    st.session_state.pop("video_session", None)
+    progress.progress(1.0, text="Done.")
+
+    if summary["frames_analysed"] == 0:
+        st.error("No frames could be analysed from this clip.")
+        return
+
+    worst = summary["worst_frame"]
+    image_width = worst.image.width if worst is not None and worst.image is not None else 0
+    image_height = worst.image.height if worst is not None and worst.image is not None else 0
+
+    detections = []
+    for item in summary["detections"]:
+        detections.append(
+            {
+                "class_code": item["class_code"],
+                "class_name": item["class_name"],
+                "confidence": item["confidence"],
+                "x1": item["x1"],
+                "y1": item["y1"],
+                "x2": item["x2"],
+                "y2": item["y2"],
+                "frame_index": item["frame_index"],
+                "area_ratio": (
+                    max(0.0, item["x2"] - item["x1"])
+                    * max(0.0, item["y2"] - item["y1"])
+                    / max(1.0, float(image_width) * float(image_height))
+                ),
+            }
         )
-        results.append(result)
 
-    summary_rows = [
-        {
-            "Frame": result["frame_index"],
-            "Time (s)": round(result["frame_index"] / max(1.0, info["fps"]), 2),
-            "Defects": len(result["detections"]),
-            "Severity": result["assessment"].level,
-            "Score": round(result["assessment"].score, 1),
-            "Reference": result["report_reference"],
-        }
-        for result in results
-    ]
-    st.markdown("#### Every analysed frame")
-    st.dataframe(pd.DataFrame(summary_rows), hide_index=True, width="stretch")
+    assessment = worst.assessment if worst is not None else severity.assess([], image_width, image_height)
+    priority_info = severity.priority(assessment.score, st.session_state.get("video_road_type", "local"))
 
-    worst = max(results, key=lambda item: item["assessment"].score)
-    st.markdown(f"#### Worst frame: {worst['frame_index']} (score {worst['assessment'].score:.1f})")
-    st.image(worst["annotated_image"], caption=worst["alt_text"], width="stretch")
-    severity_badge(worst["assessment"].level, worst["assessment"].score)
-    for reason in worst["assessment"].reasons:
-        st.markdown(f"- {reason}")
+    record = {
+        "source_type": "video",
+        "source_name": st.session_state.get("video_name", "clip"),
+        "frame_index": None,
+        "location": st.session_state.get("video_location_saved", ""),
+        "model_weights": str(detector.weights_path) if detector.weights_path else None,
+        "imgsz": detector.imgsz,
+        "conf_threshold": conf,
+        "iou_threshold": iou,
+        "image_width": image_width,
+        "image_height": image_height,
+        "severity_level": assessment.level,
+        "severity_score": assessment.score,
+        "severity_reasons": assessment.reasons,
+        "recommendation": assessment.recommendation,
+        "road_type": priority_info["road_type"],
+        "priority_score": priority_info["priority_score"],
+    }
+    inspection_id = database.save_inspection(record, detections)
+    stored = database.get_inspection(inspection_id) or {}
 
-    st.markdown("#### Downloads")
-    st.download_button(
-        "CSV of all analysed frames",
-        data=reports.build_csv([result_record(item) for item in results]),
-        file_name=f"video-{Path(uploaded.name).stem}-frames.csv",
-        mime="text/csv",
-        key="video-csv",
+    st.success(
+        f"Stored one record for this clip: {stored.get('report_reference')}, "
+        f"{summary['frames_analysed']} frame(s) analysed"
+        + (" (stopped early)" if summary["stopped"] else "")
+        + "."
     )
+    muted(
+        "Each detection below is the most confident one of its class found anywhere in the clip, with the frame it "
+        "came from. Severity is the worst frame's, because a road is as bad as its worst moment."
+    )
+
+    left, right = st.columns([1.3, 1])
+    with left:
+        if worst is not None and worst.image is not None:
+            annotated = visualise.draw_detections(worst.image, worst.detections)
+            st.image(
+                annotated,
+                caption=visualise.describe_image(worst.detections, worst.image.width, worst.image.height),
+                width="stretch",
+            )
+            muted(f"Worst frame: frame {worst.frame_index} at {worst.timestamp_s:.1f} s.")
+    with right:
+        severity_badge(assessment.level, assessment.score)
+        st.markdown(
+            f'<div class="rip-kv"><span>{tr("Priority score")}</span>'
+            f'<span>{priority_info["priority_score"]:.1f}/100</span></div>'
+            f'<div class="rip-kv"><span>{tr("Road type")}</span><span>{priority_info["road_type_label"]} '
+            f'(x{priority_info["multiplier"]:.2f})</span></div>',
+            unsafe_allow_html=True,
+        )
+        for reason in assessment.reasons:
+            st.markdown(f"- {reason}")
+
+    table_rows = [
+        {
+            "Class": item["class_code"],
+            "Description": class_description(item["class_code"]),
+            "Confidence": f'{item["confidence"] * 100:.1f}%',
+            "Frame": item["frame_index"],
+            "Time (s)": round(item["timestamp_s"], 1),
+        }
+        for item in summary["detections"]
+    ]
+    st.markdown(f"#### {tr('Detected damage')}")
+    if table_rows:
+        st.dataframe(pd.DataFrame(table_rows), hide_index=True, width="stretch")
+    else:
+        st.info(tr("No damage was detected in this frame above the confidence threshold."))
+
+    st.markdown(f"#### {tr('Download')}")
     st.download_button(
-        "PDF report of the worst frame",
-        data=reports.build_pdf(result_record(worst), worst.get("annotated_jpeg")),
-        file_name=f"{worst['report_reference'] or 'frame'}.pdf",
+        tr("PDF report"),
+        data=reports.build_pdf(stored, None),
+        file_name=f"{stored.get('report_reference', 'video')}.pdf",
         mime="application/pdf",
         key="video-pdf",
     )
-    muted("Video frames are not stored as images; the detection records are.")
+    st.download_button(
+        tr("CSV of detections"),
+        data=reports.build_csv([stored]),
+        file_name=f"{stored.get('report_reference', 'video')}.csv",
+        mime="text/csv",
+        key="video-csv",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1175,6 +1278,13 @@ ANNOTATOR_DIR = Path(__file__).resolve().parent / "components" / "annotator"
 # code below is complete and unchanged.
 LABELLING_PAGE_ENABLED = False
 
+# Same story for the live camera: the page, the component and the getUserMedia
+# wiring are complete, but the component iframe never renders its content in this
+# Streamlit version, so the Start button cannot be reached. The page is hidden
+# rather than shown as an empty panel. Camera snapshot (Streamlit's own widget)
+# and video analysis (no component) both work and are the supported paths.
+LIVE_CAMERA_ENABLED = False
+
 
 def page_labelling() -> None:
     """Draw boxes on Egyptian road photos and write YOLO labels beside them.
@@ -1330,12 +1440,13 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
             "Dashboard",
             "New inspection",
             "Camera snapshot",
-            "Live camera (optional)",
             "Video (optional)",
             "History",
             "Reports",
             "About",
         ]
+        if LIVE_CAMERA_ENABLED:
+            pages.insert(4, "Live camera (optional)")
         if LABELLING_PAGE_ENABLED:
             pages.insert(3, "Labelling (Egyptian set)")
         page = st.radio(

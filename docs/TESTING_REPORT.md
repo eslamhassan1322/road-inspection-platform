@@ -120,6 +120,19 @@ data layer and unconfirmed visually.
 | Egyptian evaluation | Ran end to end on three labelled synthetic images with the smoke checkpoint: wrote `egyptian_metrics.json` and a comparison table with the RDD result, including the change per metric. The numbers are real but come from a one-epoch model on fake data |
 | Arabic interface | Verified: switched the sidebar selector to العربية in the browser. Navigation, page heading, metric labels, model panel and dashboard section headings render in Arabic; the computed layout direction of the main container is `rtl`; switching back to English restores it. Chart axis titles and some body text stay English by design |
 
+## 5c. Camera and video, re-tested after the rework
+
+| Check | Observed |
+| --- | --- |
+| Video, one record per clip | Uploaded a real 4-second clip (640x480, 10 fps, made with ffmpeg). Clicked Analyse video: progress ran, then "Stored one record for this clip: RIP-20261211-00005, 5 frame(s) analysed". The history gained exactly **one** row with `source_type = video`, holding the per-class best detections and the worst frame's severity, not one row per frame |
+| Video guards | File size limit (200 MB) checked before the session starts; clip length limit (180 s) checked in `VideoSession`; hard cap on analysed frames; progress bar between chunks; a Stop button that keeps what has been analysed |
+| Camera snapshot | Take Photo with a synthetic browser camera, then Inspect this frame: record saved as `camera_snapshot.jpg` with its own severity and priority. Verified twice |
+| Live camera | **Failed.** The component iframe loads but never renders its content, so the Start button cannot be reached; the page is now hidden behind `LIVE_CAMERA_ENABLED = False` instead of being shown as an empty panel |
+
+One real bug was found and fixed by this round: writing `st.session_state["video_location"]`
+after the widget with that key existed raised a Streamlit error and aborted the
+page. The stored copy now uses its own key.
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.
@@ -135,7 +148,8 @@ State these honestly if you are asked.
   and the page renders, but no real video was analysed here.
 - **Windows and macOS.** Everything ran on Linux. The code avoids
   platform-specific paths, but the application was not started on Windows.
-- **The labelling canvas.** Does not render here at all; see 5b.
+- **The labelling canvas and the live camera component.** Neither renders here; see 5b and 5c.
+- **Video with a real road video.** Tested with a synthetic clip built from two still images; the sampling and aggregation logic ran, but no real road footage was analysed.
 - **The Arabic interface beyond what is listed in 5b**: chart axis titles, expander labels and longer paragraphs remain English.
 - **Accessibility with a screen reader.** The alt text, table alternatives,
   contrast choices and keyboard order are implemented and were reviewed, but no

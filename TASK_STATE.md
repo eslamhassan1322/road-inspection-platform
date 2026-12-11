@@ -33,6 +33,14 @@ with real code on a synthetic dataset and a real (tiny) YOLO checkpoint.
    the newer frame no longer contains. The rule is printed in the UI and in
    `docs/ACADEMIC.md`.
 
+## Camera and video: what works and what does not
+
+| Page | State |
+| --- | --- |
+| Camera snapshot | **Works.** Streamlit's own camera widget captures a frame, the normal inspection path runs on it, and the record is stored. Verified in a browser with a synthetic camera device. |
+| Video (optional) | **Works.** A clip produces **one** inspection record for the whole clip: the most confident detection of each class across the sampled frames, each labelled with its frame number, and the severity of the worst frame. Progress bar, Stop button, and limits on size, length and analysed frames. Verified in a browser with a real 4-second clip. |
+| Live camera (optional) | **Does not work in this Streamlit version.** The page, the component and the getUserMedia wiring are complete, but the component iframe never renders its content, so Start cannot be pressed. Hidden from the navigation behind `LIVE_CAMERA_ENABLED = False`. |
+
 ## Built but not usable yet: the labelling page
 
 The labelling page, its file layer (`app/labelling.py`, unit tested) and the

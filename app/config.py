@@ -45,6 +45,10 @@ DEFAULT_IMGSZ = 640
 # laptop with 8 GB of RAM from a 200 MB photo.
 MAX_IMAGE_MB = 25
 MAX_VIDEO_MB = 200
+# A clip longer than this is refused outright, so a long video cannot turn one
+# click into ten minutes of work. Three minutes at one sampled frame per second
+# is already more than a demonstration needs.
+MAX_VIDEO_SECONDS = 180
 ALLOWED_IMAGE_TYPES = ["jpg", "jpeg", "png", "bmp", "webp"]
 ALLOWED_VIDEO_TYPES = ["mp4", "avi", "mov", "mkv"]
 

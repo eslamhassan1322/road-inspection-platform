@@ -1,25 +1,23 @@
-"""Optional extra: sample a video and inspect individual frames.
+"""Video analysis: sample a clip, inspect frames, and report one result for it.
 
 This module is an addition beyond the project's approved objectives, which cover
 single images. It is kept in its own file, reachable from one clearly marked
-page, so the main application does not depend on it and it can be removed
-without touching anything else.
+page, so the main application does not depend on it.
 
-How it works, and why it works this way:
+Two decisions shape the design:
 
-* A video is decoded with OpenCV, which reads it frame by frame without
-  extracting it to disk.
-* We do not analyse every frame. Consecutive frames of a road are nearly
-  identical, so the video is sampled at a target rate (``sample_fps``) and a hard
-  cap on the number of analysed frames protects the CPU. The rate and the cap
-  are both parameters, and the interface shows what was actually used.
-* Every analysed frame is treated exactly like an uploaded image: it gets a
-  severity assessment and its own row in the inspection history, tagged with its
-  frame index. That keeps the dashboard arithmetic honest (one row, one analysed
-  frame) instead of mixing "inspections" and "frames" in the same count.
+1. **One record per clip, not one per frame.** A video is one inspection of one
+   road, so it produces one row in the history. Its detections are the best
+   detection of each class found anywhere in the clip (highest confidence), and
+   its severity is the worst frame's assessment - a road is as bad as its worst
+   moment. Every number in the record therefore comes from a real frame, and the
+   record says which frame each detection came from.
+2. **Work in small steps.** ``VideoSession.step()`` analyses a few frames and
+   returns, so the page can update a progress bar and offer a Stop button between
+   steps. A single long call would freeze the interface with no way out.
 
-Uploaded video bytes are written to a temporary file because OpenCV needs a path;
-that file is deleted before the function returns. Nothing is kept.
+Guards: a maximum number of analysed frames, a maximum clip length, and the file
+size limit the page enforces before this module is called.
 """
 
 from __future__ import annotations
@@ -27,28 +25,29 @@ from __future__ import annotations
 import os
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
 
 
 @dataclass
 class FrameResult:
-    """One analysed frame."""
+    """One analysed frame, kept for the summary and the worst-frame display."""
 
     frame_index: int
     timestamp_s: float
-    image: object                      # PIL.Image, kept so the frame can be shown
+    image: object = None
     detections: list = field(default_factory=list)
-    assessment: object = None          # app.severity.SeverityAssessment
+    assessment: object = None
 
 
-def probe_video(path: str | Path) -> dict:
+def probe_video(path) -> dict:
     """Read the basic facts about a video file, or raise a readable error."""
     import cv2
 
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
         capture.release()
-        raise ValueError("This file could not be opened as a video. It may be corrupt or use a codec OpenCV cannot read.")
+        raise ValueError(
+            "This file could not be opened as a video. It may be corrupt or use a codec OpenCV cannot read."
+        )
     fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
     frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
@@ -58,87 +57,137 @@ def probe_video(path: str | Path) -> dict:
     return {"fps": fps, "frame_count": frame_count, "width": width, "height": height, "duration_s": duration}
 
 
-def analyse_video(
-    file_bytes: bytes,
-    detector,
-    sample_fps: float = 1.0,
-    max_frames: int = 40,
-    progress_callback=None,
-) -> dict:
-    """Sample the video, run the detector on each sampled frame, and summarise.
+class VideoSession:
+    """A video being analysed a few frames at a time.
 
-    Returns a dict with the probe information, the analysed frames (as
-    ``FrameResult`` objects), and the settings that were actually used. The
-    caller decides what to store; this function only computes.
+    The page creates one, calls ``step()`` on each rerun, and calls ``close()``
+    when it is finished or stopped. The uploaded bytes are written to a temporary
+    file because OpenCV needs a path; that file is deleted by ``close()`` and
+    never outlives the session.
     """
-    import cv2
-    from PIL import Image
 
-    from app.severity import assess
+    def __init__(self, file_bytes: bytes, sample_fps: float = 1.0, max_frames: int = 40, max_duration_s: float = 180.0):
+        import cv2
 
-    if sample_fps <= 0:
-        raise ValueError("sample_fps must be greater than zero")
-    if max_frames < 1:
-        raise ValueError("max_frames must be at least 1")
+        if sample_fps <= 0:
+            raise ValueError("sample_fps must be greater than zero")
+        if max_frames < 1:
+            raise ValueError("max_frames must be at least 1")
 
-    # OpenCV needs a real path. A named temporary file is used and removed in
-    # the finally block, so a failure halfway through still cleans up.
-    suffix = ".mp4"
-    handle = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-    temp_path = handle.name
-    try:
+        handle = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
         handle.write(file_bytes)
         handle.close()
+        self.temp_path = handle.name
 
-        info = probe_video(temp_path)
-        native_fps = info["fps"] if info["fps"] > 0 else 25.0
-        # How many native frames to skip between samples.
-        step = max(1, int(round(native_fps / sample_fps)))
+        self.info = probe_video(self.temp_path)
+        if self.info["duration_s"] > max_duration_s:
+            self.close()
+            raise ValueError(
+                f"This clip is {self.info['duration_s']:.0f} s long, over the {max_duration_s:.0f} s limit. "
+                "Trim it first."
+            )
 
-        capture = cv2.VideoCapture(temp_path)
-        frames: list[FrameResult] = []
-        frame_index = 0
+        self.native_fps = self.info["fps"] if self.info["fps"] > 0 else 25.0
+        self.step_size = max(1, int(round(self.native_fps / sample_fps)))
+        self.max_frames = max_frames
+        self.capture = cv2.VideoCapture(self.temp_path)
+        self.frame_index = 0
+        self.frames = []
+        self.finished = False
+        self.stopped = False
+
+    @property
+    def planned_frames(self) -> int:
+        """How many frames the sampling will analyse at most."""
+        if self.info["frame_count"] > 0:
+            return min(self.max_frames, max(1, self.info["frame_count"] // self.step_size))
+        return self.max_frames
+
+    @property
+    def fraction(self) -> float:
+        return min(1.0, len(self.frames) / max(1, self.planned_frames))
+
+    def step(self, detector, conf: float, iou: float, chunk: int = 4) -> None:
+        """Analyse up to ``chunk`` sampled frames, then return so the page can redraw."""
+        import cv2
+        from PIL import Image
+
+        from app.severity import assess
+
         analysed = 0
-
-        while True:
-            ok, frame = capture.read()
+        while analysed < chunk and len(self.frames) < self.max_frames:
+            ok, frame = self.capture.read()
             if not ok:
+                self.finished = True
                 break
-            if frame_index % step == 0:
-                # OpenCV decodes BGR; Pillow and the model want RGB.
+            if self.frame_index % self.step_size == 0:
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 image = Image.fromarray(rgb)
-                detections = detector.predict(image, frame_index=frame_index)
-                assessment = assess(detections, image.width, image.height)
-                frames.append(
+                detections = detector.predict(image, frame_index=self.frame_index, conf=conf, iou=iou)
+                self.frames.append(
                     FrameResult(
-                        frame_index=frame_index,
-                        timestamp_s=frame_index / native_fps,
+                        frame_index=self.frame_index,
+                        timestamp_s=self.frame_index / self.native_fps,
                         image=image,
                         detections=detections,
-                        assessment=assessment,
+                        assessment=assess(detections, image.width, image.height),
                     )
                 )
                 analysed += 1
-                if progress_callback is not None:
-                    progress_callback(analysed, max_frames)
-                if analysed >= max_frames:
-                    break
-            frame_index += 1
+            self.frame_index += 1
 
-        capture.release()
+        if len(self.frames) >= self.max_frames:
+            self.finished = True
 
-        if not frames:
-            raise ValueError("No frames could be decoded from this video.")
+    def stop(self) -> None:
+        """Stop early, keeping what has been analysed so far."""
+        self.stopped = True
+        self.finished = True
 
-        return {
-            "info": info,
-            "frames": frames,
-            "settings": {"sample_fps": sample_fps, "max_frames": max_frames, "frame_step": step},
-        }
-    finally:
-        # Never leave the temporary video behind.
+    def close(self) -> None:
+        """Release the capture and delete the temporary file."""
         try:
-            os.unlink(temp_path)
+            self.capture.release()
+        except Exception:  # noqa: BLE001 - closing must never raise
+            pass
+        try:
+            os.unlink(self.temp_path)
         except OSError:
             pass
+
+    def summary(self) -> dict:
+        """Aggregate the analysed frames into one inspection result.
+
+        Per class, keep the most confident detection in the clip and the frame it
+        came from. Severity comes from the worst frame. Nothing is averaged,
+        because an average would describe a frame that never existed.
+        """
+        best_by_class = {}
+        worst = None
+        for frame in self.frames:
+            for detection in frame.detections:
+                current = best_by_class.get(detection.class_code)
+                if current is None or detection.confidence > current["confidence"]:
+                    best_by_class[detection.class_code] = {
+                        "class_code": detection.class_code,
+                        "class_name": detection.class_name,
+                        "confidence": detection.confidence,
+                        "x1": detection.x1,
+                        "y1": detection.y1,
+                        "x2": detection.x2,
+                        "y2": detection.y2,
+                        "frame_index": frame.frame_index,
+                        "timestamp_s": frame.timestamp_s,
+                    }
+            if frame.assessment is not None and (worst is None or frame.assessment.score > worst.assessment.score):
+                worst = frame
+
+        return {
+            "info": self.info,
+            "frames_analysed": len(self.frames),
+            "frames_planned": self.planned_frames,
+            "stopped": self.stopped,
+            "detections": sorted(best_by_class.values(), key=lambda item: -item["confidence"]),
+            "worst_frame": worst,
+            "settings": {"sample_fps": round(self.native_fps / self.step_size, 2), "max_frames": self.max_frames},
+        }
