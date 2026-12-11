@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 103 passed
+## 1. Unit tests - 104 passed
 
 ```
 python -m pytest tests -q
-103 passed, 1 warning in 2.1s
+104 passed, 1 warning in 2.2s
 ```
 
 | File | What it pins down |

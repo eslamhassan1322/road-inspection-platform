@@ -28,7 +28,7 @@ show that message and their buttons stay disabled.
 | `desktop/` | A separate offline desktop application for Windows: opens the webcam (or a video, or a folder of photos), draws the boxes in a local window, and writes the same records to the same database. See [desktop/README.md](desktop/README.md). |
 | `configs/` | `kaggle.yaml` (real training) and `smoke.yaml` (one-epoch wiring check). |
 | `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
-| `tests/` | The web application's unit tests: 103, all passing. |
+| `tests/` | The web application's unit tests: 104, all passing. |
 | `desktop/tests/` | The desktop application's own tests, run separately: `pytest desktop/tests` (17 passed, 1 skipped without an ONNX model). |
 | `docs/` | Setup, user guide, academic documentation, testing report. |
 | `TASK_STATE.md` | What is done, what is not, and what is left for you. |

@@ -152,7 +152,7 @@ exists for it.
   then evaluated it. **The numbers from that run are meaningless and are not
   recorded here or anywhere else in the repository.** They exist only to show
   that the pipeline executes.
-- 103 unit tests pass (`python -m pytest tests -q`), plus the desktop suite (`python -m pytest desktop/tests -q`: 17 passed, 1 skipped).
+- 104 unit tests pass (`python -m pytest tests -q`), plus the desktop suite (`python -m pytest desktop/tests -q`: 17 passed, 1 skipped).
 - Drove the running application in a real browser: dashboard, upload, invalid
   file, result, history, reports, about, camera snapshot. Screenshots were
   inspected, and two visual defects were found and fixed (an invisible button
