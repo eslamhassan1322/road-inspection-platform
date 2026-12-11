@@ -110,6 +110,14 @@ CSS = f"""
   span.material-icons,
   .material-symbols-rounded {{ font-family: "Material Symbols Rounded", "Material Icons" !important; }}
 
+  /* Custom components: give their iframes a real height.
+     A component that reports its own height can end up as an empty strip when
+     the message arrives before the parent is listening, and the drawing canvas
+     then has no room to render. A minimum height here is a safety net; the
+     component still grows beyond it if it reports a taller body. */
+  iframe[title="streamlit_app.annotator"] {{ min-height: 820px !important; height: 820px !important; }}
+  iframe[title="streamlit_app.live_camera"] {{ min-height: 420px !important; height: 420px !important; }}
+
   /* Hide Streamlit's own toolbar: its icons come from a web font, and when that
      font is blocked the icon names appear as stray text over the interface. */
   [data-testid="stToolbar"], [data-testid="stDecoration"], footer {{ display: none !important; }}

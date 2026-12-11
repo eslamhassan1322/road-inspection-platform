@@ -109,8 +109,16 @@
   stopButton.addEventListener("click", stop);
   window.addEventListener("beforeunload", stop);
 
+  // Announce the height more than once: the parent is not always listening when
+  // the component first becomes ready, and a component that never reports its
+  // height renders as an empty strip.
   Streamlit.ready();
-  Streamlit.setFrameHeight(360);
+  let attempts = 0;
+  const reportHeight = () => {
+    Streamlit.setFrameHeight(document.body.scrollHeight);
+    if (++attempts < 8) setTimeout(reportHeight, 400);
+  };
+  reportHeight();
 </script>
 </body>
 </html>

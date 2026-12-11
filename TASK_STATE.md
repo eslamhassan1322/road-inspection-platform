@@ -33,10 +33,33 @@ with real code on a synthetic dataset and a real (tiny) YOLO checkpoint.
    the newer frame no longer contains. The rule is printed in the UI and in
    `docs/ACADEMIC.md`.
 
+## Built but not usable yet: the labelling page
+
+The labelling page, its file layer (`app/labelling.py`, unit tested) and the
+drawing component (`app/components/annotator/`) are in the repository. **The
+canvas does not render in this Streamlit version**: the component iframe is
+created and its HTML is fetched, but it stays zero-height, so nothing can be
+drawn. Forcing an iframe height in CSS did not fix it.
+
+Because a page showing an empty strip would be worse than no page, the entry is
+hidden from the navigation by `LABELLING_PAGE_ENABLED = False` in
+`app/streamlit_app.py`. Set it to True once the canvas renders and is verified in
+a browser. The label files themselves are written in the standard YOLO format and
+round-trip correctly (verified by hand and by the unit tests).
+
+Also built: `eval/egyptian_eval.py`, which evaluates the trained model on the
+labelled Egyptian set and writes a comparison table against the RDD result. It
+ran end to end on three labelled synthetic images and produced real numbers; the
+model behind them is the one-epoch smoke checkpoint, so the numbers mean nothing.
+
 ## Queue for the next round (approved, not built)
 
 4. **Arabic and English UI** with a toggle. UI strings only; the documentation is
-   not machine-translated.
+   not machine-translated. *Implemented: `app/i18n.py`, a language selector in
+   the sidebar, translated navigation, page headings, controls and the main
+   messages, plus an RTL stylesheet. Not verified in a browser yet - the
+   automated check could not operate the language selector - so treat the Arabic
+   view as untested until someone looks at it.*
 5. **Survey mode.** Upload a folder of photos of one road, get a ranked list by
    priority. Must reuse `app.inference`, `app.severity` and the priority logic,
    not re-implement them.

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<!--
+  Box drawing for the labelling page.
+
+  Why a hand-written component: Streamlit has no drawing widget, and the
+  third-party ones need a build step and a version pin that ages badly. This
+  file does one job: show an image, let a person drag a rectangle, and hand the
+  boxes back to Python.
+
+  Coordinates travel as fractions of the image size (0..1), which is exactly the
+  YOLO format, so nothing is lost or rounded between the browser and the label
+  file.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Annotator</title>
+  <style>
+    body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; color: #1b1f24; }
+    #wrap { display: inline-block; border: 1px solid #d7dee7; border-radius: 8px; overflow: hidden; }
+    canvas { display: block; cursor: crosshair; max-width: 100%; }
+    .bar { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin: .45rem 0; }
+    .classbtn { font: inherit; padding: .35rem .7rem; border-radius: 999px; cursor: pointer;
+                border: 1px solid #1f4e79; background: #fff; color: #1f4e79; }
+    .classbtn.active { background: #1f4e79; color: #fff; }
+    .hint { font-size: .82rem; color: #4a5361; }
+    .status { font-size: .85rem; color: #4a5361; min-height: 1.2em; }
+    button.action { font: inherit; padding: .35rem .8rem; border-radius: 8px; border: 1px solid #1f4e79;
+                    background: #1f4e79; color: #fff; cursor: pointer; }
+    button.secondary { background: #fff; color: #1f4e79; }
+  </style>
+</head>
+<body>
+  <div class="bar" id="classes"></div>
+  <div class="bar">
+    <span class="hint">Drag on the image to draw a box. Keys: 1-4 pick a class, D delete last, S save, N next, P previous.</span>
+  </div>
+  <div id="wrap"><canvas id="canvas" width="900" height="600"></canvas></div>
+  <div class="bar">
+    <button class="action" id="save">Save and next (S)</button>
+    <button class="action secondary" id="prev">Previous (P)</button>
+    <button class="action secondary" id="next">Next (N)</button>
+    <button class="action secondary" id="delete">Delete last box (D)</button>
+  </div>
+  <div class="status" id="status"></div>
+
+<script>
+  const Streamlit = {
+    send(type, data) { window.parent.postMessage({ isStreamlit: true, type, ...data }, "*"); },
+    setComponentValue(value) { this.send("streamlit:setComponentValue", { value, dataType: "json" }); },
+    setFrameHeight(height) { this.send("streamlit:setFrameHeight", { height: height || document.body.scrollHeight }); },
+    ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
+    onRender(cb) { window.addEventListener("message", (e) => { if (e.data && e.data.type === "streamlit:render") cb(e.data.args || {}); }); },
+  };
+
+  const COLORS = { D00: "#0072b2", D10: "#e69f00", D20: "#009e73", D40: "#d55e00" };
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+
+  let state = { boxes: [], classes: [], activeClass: "D00", image: null, name: "" };
+  let dragging = null;
+
+  function draw() {
+    if (!state.image) { ctx.fillStyle = "#f2f4f7"; ctx.fillRect(0, 0, canvas.width, canvas.height); return; }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(state.image, 0, 0, canvas.width, canvas.height);
+    for (const box of state.boxes) {
+      const x = box.x1 * canvas.width, y = box.y1 * canvas.height;
+      const w = (box.x2 - box.x1) * canvas.width, h = (box.y2 - box.y1) * canvas.height;
+      const colour = COLORS[box.cls] || "#cc79a7";
+      ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.strokeRect(x, y, w, h);
+      ctx.lineWidth = 2; ctx.strokeStyle = colour; ctx.strokeRect(x, y, w, h);
+      const label = box.cls;
+      ctx.font = "bold 15px Segoe UI, sans-serif";
+      const width = ctx.measureText(label).width + 12;
+      ctx.fillStyle = "rgba(20,20,20,0.92)";
+      ctx.fillRect(x, Math.max(0, y - 22), width, 22);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(label, x + 6, Math.max(15, y - 6));
+    }
+    if (dragging) {
+      ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = "#1b1f24";
+      ctx.strokeRect(dragging.x, dragging.y, dragging.w, dragging.h);
+      ctx.setLineDash([]);
+    }
+  }
+
+  function renderClasses() {
+    const holder = document.getElementById("classes");
+    holder.innerHTML = "";
+    for (const code of state.classes) {
+      const button = document.createElement("button");
+      button.className = "classbtn" + (code === state.activeClass ? " active" : "");
+      button.textContent = code;
+      button.onclick = () => { state.activeClass = code; renderClasses(); statusEl.textContent = "Class " + code + " selected."; };
+      holder.appendChild(button);
+    }
+  }
+
+  function pointer(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+    };
+  }
+
+  canvas.addEventListener("mousedown", (event) => {
+    const point = pointer(event);
+    dragging = { x: point.x * canvas.width, y: point.y * canvas.height, w: 0, h: 0, start: point };
+  });
+  canvas.addEventListener("mousemove", (event) => {
+    if (!dragging) return;
+    const point = pointer(event);
+    dragging.x = Math.min(dragging.start.x, point.x) * canvas.width;
+    dragging.y = Math.min(dragging.start.y, point.y) * canvas.height;
+    dragging.w = Math.abs(point.x - dragging.start.x) * canvas.width;
+    dragging.h = Math.abs(point.y - dragging.start.y) * canvas.height;
+    draw();
+  });
+  canvas.addEventListener("mouseup", (event) => {
+    if (!dragging) return;
+    const point = pointer(event);
+    const x1 = Math.min(dragging.start.x, point.x), x2 = Math.max(dragging.start.x, point.x);
+    const y1 = Math.min(dragging.start.y, point.y), y2 = Math.max(dragging.start.y, point.y);
+    const w = x2 - x1, h = y2 - y1;
+    dragging = null;
+    if (w < 0.01 || h < 0.01) { draw(); statusEl.textContent = "Box too small, ignored."; return; }
+    state.boxes.push({ cls: state.activeClass, x1, y1, x2, y2 });
+    draw();
+    statusEl.textContent = state.boxes.length + " box(es) on this image. Press S to save.";
+  });
+
+  function send(action) {
+    Streamlit.setComponentValue({ action, name: state.name, boxes: state.boxes, activeClass: state.activeClass });
+  }
+
+  document.getElementById("save").onclick = () => send("save");
+  document.getElementById("next").onclick = () => send("next");
+  document.getElementById("prev").onclick = () => send("prev");
+  document.getElementById("delete").onclick = () => { state.boxes.pop(); draw(); statusEl.textContent = "Last box deleted."; };
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA") return;
+    const key = event.key.toLowerCase();
+    if (["1", "2", "3", "4"].includes(key)) {
+      const code = state.classes[Number(key) - 1];
+      if (code) { state.activeClass = code; renderClasses(); statusEl.textContent = "Class " + code + " selected."; }
+    } else if (key === "d") { state.boxes.pop(); draw(); statusEl.textContent = "Last box deleted."; }
+    else if (key === "s") { send("save"); }
+    else if (key === "n") { send("next"); }
+    else if (key === "p") { send("prev"); }
+  });
+
+  Streamlit.onRender((args) => {
+    state.classes = args.classes || ["D00", "D10", "D20", "D40"];
+    state.activeClass = args.activeClass || state.classes[0];
+    state.boxes = (args.boxes || []).map((b) => ({ ...b }));
+    state.name = args.name || "";
+    const image = new Image();
+    image.onload = () => {
+      const maxWidth = 900;
+      const scale = Math.min(1, maxWidth / image.width);
+      canvas.width = Math.round(image.width * scale);
+      canvas.height = Math.round(image.height * scale);
+      state.image = image;
+      draw();
+      Streamlit.setFrameHeight(document.body.scrollHeight);
+    };
+    if (args.image) image.src = args.image;
+    renderClasses();
+  });
+
+  // Announce the height more than once: the parent is not always listening when
+  // the component first becomes ready, and a component that never reports its
+  // height renders as an empty strip.
+  Streamlit.ready();
+  let attempts = 0;
+  const reportHeight = () => {
+    Streamlit.setFrameHeight(document.body.scrollHeight);
+    if (++attempts < 8) setTimeout(reportHeight, 400);
+  };
+  reportHeight();
+</script>
+</body>
+</html>

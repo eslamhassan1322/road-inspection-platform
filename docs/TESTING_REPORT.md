@@ -111,6 +111,15 @@ The location picker renders and is fed by the same query the dashboard uses
 screenshot, so treat "the previous location appears in the list" as tested at the
 data layer and unconfirmed visually.
 
+## 5b. Later round: labelling page and Egyptian evaluation
+
+| Check | Observed |
+| --- | --- |
+| Labelling file layer | Unit tested: write a label, read it back, coordinates survive; empty label kept; progress counts labelled vs unlabelled; `data.yaml` written for the set |
+| Labelling drawing surface | **Failed**: the component iframe loads but stays zero-height, so the canvas never appears. Hidden from the navigation behind `LABELLING_PAGE_ENABLED = False`. Not shipped as working |
+| Egyptian evaluation | Ran end to end on three labelled synthetic images with the smoke checkpoint: wrote `egyptian_metrics.json` and a comparison table with the RDD result, including the change per metric. The numbers are real but come from a one-epoch model on fake data |
+| Arabic interface | Strings, language selector and RTL stylesheet are in place and the app runs without errors, but the automated browser check could not operate the language selector, so the Arabic view was **not** visually verified |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.
@@ -126,6 +135,8 @@ State these honestly if you are asked.
   and the page renders, but no real video was analysed here.
 - **Windows and macOS.** Everything ran on Linux. The code avoids
   platform-specific paths, but the application was not started on Windows.
+- **The labelling canvas.** Does not render here at all; see 5b.
+- **The Arabic interface.** Implemented, not looked at.
 - **Accessibility with a screen reader.** The alt text, table alternatives,
   contrast choices and keyboard order are implemented and were reviewed, but no
   screen reader pass (NVDA, VoiceOver) was run.

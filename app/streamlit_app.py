@@ -39,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app import camera, config, database, reports, severity, styles, visualise  # noqa: E402
+from app import camera, config, database, i18n, labelling, reports, severity, styles, visualise  # noqa: E402
 from app.inference import DamageDetector, ModelUnavailable, class_description  # noqa: E402
 
 st.set_page_config(
@@ -50,6 +50,16 @@ st.set_page_config(
 )
 styles.inject(st)
 
+# The chosen interface language. It lives in a module-level dict because the page
+# functions are plain functions: setting it once in main() is simpler than
+# threading a language argument through every one of them.
+_LANG = {"code": i18n.DEFAULT_LANGUAGE}
+
+
+def tr(text: str) -> str:
+    """Translate one interface string for the current language."""
+    return i18n.t(text, _LANG["code"])
+
 SEVERITY_ORDER = ["High", "Medium", "Low"]
 CLASS_ORDER = ["D00", "D10", "D20", "D40"]
 
@@ -59,9 +69,13 @@ CLASS_ORDER = ["D00", "D10", "D20", "D40"]
 # ---------------------------------------------------------------------------
 
 def page_header(title: str, subtitle: str) -> None:
-    """The coloured band at the top of every page."""
+    """The coloured band at the top of every page.
+
+    The title and subtitle are translated here rather than at every call site, so
+    a page cannot forget its own heading.
+    """
     st.markdown(
-        f'<div class="rip-hero"><h1>{title}</h1><p>{subtitle}</p></div>',
+        f'<div class="rip-hero"><h1>{tr(title)}</h1><p>{tr(subtitle)}</p></div>',
         unsafe_allow_html=True,
     )
 
@@ -304,7 +318,7 @@ def render_result(result: dict) -> None:
             "(app/severity.py), not a certified engineering assessment."
         )
 
-    st.markdown("#### Detected damage")
+    st.markdown("#### " + tr("Detected damage"))
     table = detections_to_dataframe(result["detections"])
     st.dataframe(table, hide_index=True, width="stretch")
     if table.empty:
@@ -320,12 +334,12 @@ def render_result(result: dict) -> None:
             )
         )
 
-    st.markdown("#### Download")
+    st.markdown("#### " + tr("Download"))
     record = result_record(result)
     columns = st.columns(3)
     with columns[0]:
         st.download_button(
-            "PDF report",
+            tr("PDF report"),
             data=reports.build_pdf(record, result.get("annotated_jpeg")),
             file_name=f"{result['report_reference'] or 'inspection'}.pdf",
             mime="application/pdf",
@@ -333,7 +347,7 @@ def render_result(result: dict) -> None:
         )
     with columns[1]:
         st.download_button(
-            "CSV of detections",
+            tr("CSV of detections"),
             data=reports.build_csv([record]),
             file_name=f"{result['report_reference'] or 'inspection'}.csv",
             mime="text/csv",
@@ -341,7 +355,7 @@ def render_result(result: dict) -> None:
         )
     with columns[2]:
         st.download_button(
-            "JSON record",
+            tr("JSON record"),
             data=reports.build_json([record]),
             file_name=f"{result['report_reference'] or 'inspection'}.json",
             mime="application/json",
@@ -357,7 +371,7 @@ def road_type_input(key: str) -> str:
         for code, entry in severity.ROAD_TYPES.items()
     }
     choice = st.radio(
-        "Road type",
+        tr("Road type"),
         list(labels),
         format_func=lambda code: labels[code],
         horizontal=True,
@@ -378,11 +392,11 @@ def location_input(key: str) -> str:
     "ring  road" are the same place without forcing a rigid list.
     """
     previous = database.list_locations(limit=50)
-    options = ["Type a new location"] + [
+    options = [tr("Type a new location")] + [
         f'{row["location_display"]} ({row["inspections"]} inspection(s))' for row in previous
     ]
     choice = st.selectbox(
-        "Road location",
+        tr("Road location"),
         options,
         index=0,
         key=f"location-pick-{key}",
@@ -390,7 +404,7 @@ def location_input(key: str) -> str:
     )
     if choice == options[0]:
         return st.text_input(
-            "New location (optional)",
+            tr("New location (optional)"),
             placeholder="e.g. Ring Road, Maadi, Cairo",
             key=f"location-text-{key}",
         ).strip()
@@ -418,7 +432,7 @@ def before_after_section(result: dict) -> None:
         muted("This is the first inspection recorded at this location, so there is nothing to compare it with yet.")
         return
 
-    st.markdown("#### Before and after")
+    st.markdown("#### " + tr("Before and after"))
     options = {
         f'{row["report_reference"]} - {row["created_at"]} ({row["severity_level"]})': row["id"] for row in earlier
     }
@@ -493,7 +507,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
         left, right = st.columns(2)
 
         with left:
-            st.markdown("#### Damage category distribution")
+            st.markdown("#### " + tr("Damage category distribution"))
             if summary["per_class"]:
                 frame = pd.DataFrame(
                     [
@@ -512,7 +526,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                 muted("No detections have been stored yet.")
 
         with right:
-            st.markdown("#### Severity distribution")
+            st.markdown("#### " + tr("Severity distribution"))
             severity_rows = [
                 {"Severity": level, "Inspections": summary["per_severity"].get(level, 0)}
                 for level in SEVERITY_ORDER
@@ -522,7 +536,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
             with st.expander("View this chart as a table"):
                 st.dataframe(severity_frame, hide_index=True, width="stretch")
 
-        st.markdown("#### Inspections over time")
+        st.markdown("#### " + tr("Inspections over time"))
         if summary["per_day"]:
             day_frame = pd.DataFrame(summary["per_day"]).rename(
                 columns={"day": "Date", "inspections": "Inspections", "detections": "Detections"}
@@ -531,7 +545,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
             with st.expander("View this chart as a table"):
                 st.dataframe(day_frame, hide_index=True, width="stretch")
 
-        st.markdown("#### Recent inspections")
+        st.markdown("#### " + tr("Recent inspections"))
         recent = database.list_inspections(limit=8)
         st.dataframe(
             pd.DataFrame(
@@ -551,7 +565,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
             width="stretch",
         )
 
-    st.markdown("#### Locations to prioritise")
+    st.markdown("#### " + tr("Locations to prioritise"))
     muted(
         "Locations are whatever the inspector typed. They are grouped case-insensitively and sorted by the "
         "number of High-severity records, then by the worst score. No coordinates are stored or inferred."
@@ -578,7 +592,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
     else:
         muted("No inspection has a location recorded yet.")
 
-    st.markdown("#### Open defects, oldest first")
+    st.markdown("#### " + tr("Open defects, oldest first"))
     counts = database.defect_counts()
     muted(
         f"{counts['open']} open, {counts['resolved']} resolved. A defect stays on the register until a later "
@@ -634,7 +648,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
             )
 
     uploaded = st.file_uploader(
-        "Road image",
+        tr("Road image"),
         type=config.ALLOWED_IMAGE_TYPES,
         accept_multiple_files=False,
         help=f"JPEG, PNG, BMP or WebP, up to {config.MAX_IMAGE_MB} MB.",
@@ -653,7 +667,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
         location = location_input("inspect")
     with details_right:
         keep_image = st.checkbox(
-            "Keep this image with the record",
+            tr("Keep this image with the record"),
             value=False,
             help=(
                 "Off by default: the project plan says uploaded images are not retained. Turning it on stores a "
@@ -665,7 +679,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
     road_type = road_type_input("inspect")
 
     clicked = st.button(
-        "Run AI inspection",
+        tr("Run AI inspection"),
         type="primary",
         disabled=not status["available"] or image is None,
         help=None if status["available"] else "Disabled until model weights are available.",
@@ -706,7 +720,7 @@ def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) 
     )
 
     if not status["available"]:
-        notice("<strong>Model inference is unavailable.</strong> " + status["reason"])
+        notice(f"<strong>{tr('Model inference is unavailable.')}</strong> " + status["reason"])
         return
 
     uploaded = st.file_uploader("Road video", type=config.ALLOWED_VIDEO_TYPES, accept_multiple_files=False)
@@ -726,7 +740,7 @@ def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) 
             st.error(f"This video is {size_mb:.0f} MB, over the {config.MAX_VIDEO_MB} MB limit. Trim it first.")
             return
 
-    run = st.button("Analyse video", type="primary", disabled=uploaded is None)
+    run = st.button(tr("Analyse video"), type="primary", disabled=uploaded is None)
     if not run or uploaded is None:
         return
 
@@ -859,7 +873,7 @@ def page_history() -> None:
         width="stretch",
     )
 
-    st.markdown("#### Open a record")
+    st.markdown("#### " + tr("Open a record"))
     options = {f'{row["report_reference"]} - {row["created_at"]} ({row["severity_level"]})': row["id"] for row in records}
     choice = st.selectbox("Inspection", list(options.keys()))
     record = database.get_inspection(options[choice])
@@ -902,14 +916,14 @@ def page_history() -> None:
 
         st.markdown("**Download**")
         st.download_button(
-            "PDF report",
+            tr("PDF report"),
             data=reports.build_pdf(record, record["annotated_jpeg"]),
             file_name=f'{record["report_reference"]}.pdf',
             mime="application/pdf",
             key=f'hist-pdf-{record["id"]}',
         )
         st.download_button(
-            "CSV of detections",
+            tr("CSV of detections"),
             data=reports.build_csv([record]),
             file_name=f'{record["report_reference"]}.csv',
             mime="text/csv",
@@ -917,7 +931,7 @@ def page_history() -> None:
         )
 
     st.divider()
-    st.markdown("#### Delete a record")
+    st.markdown("#### " + tr("Delete a record"))
     muted("Deleting removes the record and its detections. It cannot be undone.")
     confirm = st.checkbox(f'Yes, delete {record["report_reference"]}', key=f'confirm-{record["id"]}')
     if st.button("Delete this record", disabled=not confirm, key=f'delete-{record["id"]}'):
@@ -943,7 +957,7 @@ def page_reports() -> None:
     columns = st.columns(3)
     with columns[0]:
         st.download_button(
-            "All records (CSV)",
+            tr("All records (CSV)"),
             data=reports.build_csv([database.get_inspection(row["id"]) for row in records]),
             file_name="inspection-records.csv",
             mime="text/csv",
@@ -951,7 +965,7 @@ def page_reports() -> None:
         )
     with columns[1]:
         st.download_button(
-            "All records (JSON)",
+            tr("All records (JSON)"),
             data=reports.build_json([database.get_inspection(row["id"]) for row in records]),
             file_name="inspection-records.json",
             mime="application/json",
@@ -959,13 +973,13 @@ def page_reports() -> None:
         )
 
     st.divider()
-    st.markdown("#### Single inspection PDF")
+    st.markdown("#### " + tr("Single inspection PDF"))
     options = {f'{row["report_reference"]} - {row["created_at"]}': row["id"] for row in records}
     choice = st.selectbox("Inspection", list(options.keys()), key="report-choice")
     record = database.get_inspection(options[choice])
     if record:
         st.download_button(
-            "Download PDF",
+            tr("Download PDF"),
             data=reports.build_pdf(record, record["annotated_jpeg"]),
             file_name=f'{record["report_reference"]}.pdf',
             mime="application/pdf",
@@ -1077,7 +1091,7 @@ def page_camera(detector: DamageDetector, status: dict, conf: float, iou: float)
     location = st.text_input("Road location (optional)", key="camera_location", placeholder="e.g. Autostrad, Nasr City")
     keep_image = st.checkbox("Keep this image with the record", value=False, key="camera_keep")
 
-    if st.button("Inspect this frame", type="primary", key="camera_run"):
+    if st.button(tr("Inspect this frame"), type="primary", key="camera_run"):
         with st.spinner("Running the detector..."):
             try:
                 result = run_inspection(image, "camera_snapshot.jpg", location, keep_image, detector, conf, iou)
@@ -1110,7 +1124,7 @@ def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -
     )
 
     if not status["available"]:
-        notice("<strong>Model inference is unavailable.</strong> " + status["reason"])
+        notice(f"<strong>{tr('Model inference is unavailable.')}</strong> " + status["reason"])
         return
 
     if not camera.component_available():
@@ -1145,6 +1159,155 @@ def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -
                  hide_index=True, width="stretch")
 
 
+
+# ---------------------------------------------------------------------------
+# page: labelling the Egyptian set
+# ---------------------------------------------------------------------------
+
+ANNOTATOR_DIR = Path(__file__).resolve().parent / "components" / "annotator"
+
+# The labelling page is built and its file layer is unit tested, but the drawing
+# canvas does not render in this Streamlit version: the component iframe is
+# created and its HTML is fetched, yet it stays zero-height, so the canvas never
+# becomes visible and nothing can be drawn. Shipping a page that shows an empty
+# strip would be worse than not shipping it, so it stays out of the navigation
+# until that is fixed and verified in a browser. Set this to True then; the page
+# code below is complete and unchanged.
+LABELLING_PAGE_ENABLED = False
+
+
+def page_labelling() -> None:
+    """Draw boxes on Egyptian road photos and write YOLO labels beside them.
+
+    This page makes the project's most interesting result possible: an
+    RDD-trained model measured on Egyptian roads. Nothing else can substitute for
+    it, because no public Egyptian road damage dataset exists.
+    """
+    page_header(
+        "Labelling (Egyptian set)",
+        "Draw boxes on your own road photos. Each saved image writes a YOLO label file ready for training and evaluation.",
+    )
+    notice(
+        "This page writes to disk, unlike the inspection pages: the photos you add are copied into the set folder and "
+        "each saved image gets a <code>.txt</code> label beside it. That is the point - a label is useless without its "
+        "image. Nothing leaves this machine."
+    )
+
+    root_text = st.text_input("Set folder", value=str(labelling.DEFAULT_ROOT), key="label-root")
+    root = Path(root_text).expanduser()
+    labelling.structure(root)
+
+    with st.expander("Add photos to this set"):
+        uploaded = st.file_uploader(
+            "Road photos",
+            type=["jpg", "jpeg", "png", "bmp", "webp"],
+            accept_multiple_files=True,
+            key="label-uploads",
+        )
+        if uploaded:
+            for item in uploaded:
+                labelling.save_uploaded(item, root)
+            st.success(f"Added {len(uploaded)} photo(s) to {root / 'images'}.")
+
+    images = labelling.list_images(root)
+    counts = labelling.progress(root)
+    metrics = st.columns(3)
+    metrics[0].metric("Photos in set", counts["total"])
+    metrics[1].metric("Labelled", counts["labelled"])
+    metrics[2].metric("Remaining", counts["remaining"])
+
+    if not images:
+        st.info(
+            "No photos yet. Add some above, or copy them into "
+            f"`{root / 'images'}` yourself. Phone photos of a road are ideal: several per road, taken at walking pace."
+        )
+        return
+
+    if not ANNOTATOR_DIR.is_dir():
+        st.error("The annotator component is missing (app/components/annotator). Restore that folder to label images.")
+        return
+
+    # Resume point: the saved index, clamped to the images that exist now.
+    if "label_index" not in st.session_state:
+        st.session_state["label_index"] = min(labelling.load_state(root)["index"], len(images) - 1)
+    index = max(0, min(st.session_state["label_index"], len(images) - 1))
+    st.session_state["label_index"] = index
+    image_path = images[index]
+
+    left, right = st.columns([1, 3])
+    with left:
+        st.markdown(f"**Image {index + 1} of {len(images)}**")
+        muted(image_path.name)
+        status = "labelled" if labelling.is_labelled(image_path, root) else "not labelled yet"
+        st.markdown(f"Status: **{status}**")
+    with right:
+        if st.button("Jump to the first unlabelled image", key="label-jump"):
+            for position, candidate in enumerate(images):
+                if not labelling.is_labelled(candidate, root):
+                    st.session_state["label_index"] = position
+                    labelling.save_state(position, root)
+                    st.rerun()
+            st.info("Every image in the set already has a label file.")
+
+    boxes = labelling.read_label(image_path, root)
+    component = st.components.v1.declare_component("annotator", path=str(ANNOTATOR_DIR))
+    value = component(
+        image=labelling.image_data_url(image_path),
+        boxes=boxes,
+        classes=list(labelling.CLASS_CODES),
+        name=image_path.name,
+        key=f"annotator-{index}",
+    )
+
+    # The component returns its last value on every rerun, so an action is only
+    # handled once. Without this guard one click would save repeatedly.
+    if isinstance(value, dict):
+        token = f'{value.get("action")}|{value.get("name")}|{len(value.get("boxes") or [])}'
+        if token != st.session_state.get("annotator_seen"):
+            st.session_state["annotator_seen"] = token
+            action = value.get("action")
+            if action == "save":
+                labelling.write_label(image_path, value.get("boxes") or [], root)
+                labelling.write_classes(root)
+                labelling.write_data_yaml(root)
+                next_index = min(index + 1, len(images) - 1)
+                st.session_state["label_index"] = next_index
+                labelling.save_state(next_index, root)
+                st.session_state["label_flash"] = f"Saved {image_path.name}."
+                st.rerun()
+            elif action == "next":
+                st.session_state["label_index"] = min(index + 1, len(images) - 1)
+                labelling.save_state(st.session_state["label_index"], root)
+                st.rerun()
+            elif action == "prev":
+                st.session_state["label_index"] = max(index - 1, 0)
+                labelling.save_state(st.session_state["label_index"], root)
+                st.rerun()
+
+    if st.session_state.get("label_flash"):
+        st.success(st.session_state.pop("label_flash"))
+
+    with st.expander("Round-trip check: draw the saved label back onto the image"):
+        muted(
+            "This reads the .txt file that was written, converts it back to pixels and draws it on the photo. "
+            "If a box lands somewhere else here, the label is wrong and the file shows why."
+        )
+        if st.button("Draw the saved boxes", key="label-preview"):
+            st.session_state["label_preview"] = True
+        if st.session_state.get("label_preview"):
+            st.image(
+                labelling.draw_boxes_preview(image_path, root),
+                caption=f"{image_path.name} with the boxes stored in {labelling.label_path(image_path, root).name}.",
+                width="stretch",
+            )
+
+    st.markdown("#### Keyboard shortcuts")
+    muted(
+        "Click the image once so the drawing area has focus, then: 1-4 pick a class, D deletes the last box, "
+        "S saves and moves to the next image, N moves next without saving, P moves back."
+    )
+
+
 # ---------------------------------------------------------------------------
 # sidebar and main
 # ---------------------------------------------------------------------------
@@ -1152,45 +1315,58 @@ def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -
 def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
     """Navigation, model settings and a short privacy note."""
     with st.sidebar:
-        st.markdown("### 🛣️ Road Inspection")
-        muted("Final-year project demo")
+        st.markdown(f'### 🛣️ {tr("Road Inspection")}')
+        muted(tr("Final-year project demo"))
+        language = st.selectbox(
+            tr("Language"),
+            list(i18n.LANGUAGES),
+            format_func=lambda code: i18n.LANGUAGES[code],
+            key="language-select",
+        )
+        _LANG["code"] = language
+        st.markdown(i18n.direction_css(language), unsafe_allow_html=True)
+
+        pages = [
+            "Dashboard",
+            "New inspection",
+            "Camera snapshot",
+            "Live camera (optional)",
+            "Video (optional)",
+            "History",
+            "Reports",
+            "About",
+        ]
+        if LABELLING_PAGE_ENABLED:
+            pages.insert(3, "Labelling (Egyptian set)")
         page = st.radio(
             "Navigate",
-            [
-                "Dashboard",
-                "New inspection",
-                "Camera snapshot",
-                "Live camera (optional)",
-                "Video (optional)",
-                "History",
-                "Reports",
-                "About",
-            ],
+            pages,
+            format_func=tr,
             label_visibility="collapsed",
         )
 
         st.divider()
-        st.markdown("#### Model")
+        st.markdown("#### " + tr("Model"))
         weights_override = st.text_input(
-            "Weights path",
+            tr("Weights path"),
             value="",
             placeholder="auto-detect",
             help="Leave empty to use runs/train/road_damage/weights/best.pt, or any best.pt the app can find.",
         )
-        device_label = st.selectbox("Device", ["auto", "cpu", "cuda:0"], help="'auto' lets Ultralytics choose a GPU when there is one.")
-        imgsz = st.select_slider("Inference image size", options=[320, 416, 512, 640, 800, 1024], value=config.DEFAULT_IMGSZ)
-        conf = st.slider("Confidence threshold", 0.05, 0.95, config.DEFAULT_CONF, 0.05,
+        device_label = st.selectbox(tr("Device"), ["auto", "cpu", "cuda:0"], help="'auto' lets Ultralytics choose a GPU when there is one.")
+        imgsz = st.select_slider(tr("Inference image size"), options=[320, 416, 512, 640, 800, 1024], value=config.DEFAULT_IMGSZ)
+        conf = st.slider(tr("Confidence threshold"), 0.05, 0.95, config.DEFAULT_CONF, 0.05,
                          help="Detections below this confidence are discarded.")
-        iou = st.slider("NMS IoU threshold", 0.10, 0.90, config.DEFAULT_IOU, 0.05,
+        iou = st.slider(tr("NMS IoU threshold"), 0.10, 0.90, config.DEFAULT_IOU, 0.05,
                         help="Overlapping boxes above this overlap are merged.")
 
         detector = load_detector(weights_override or None, imgsz, None if device_label == "auto" else device_label)
         status = detector.status()
         if status["available"]:
-            st.success("Model ready" if status["loaded"] else "Weights found")
+            st.success(tr("Model ready") if status["loaded"] else tr("Weights found"))
             st.caption(Path(status["weights_path"]).name if status["weights_path"] else "")
         else:
-            st.warning("Inference unavailable")
+            st.warning(tr("Inference unavailable"))
 
         st.divider()
         muted(
@@ -1211,6 +1387,8 @@ def main() -> None:
         page_inspect(detector, status, conf, iou)
     elif page == "Camera snapshot":
         page_camera(detector, status, conf, iou)
+    elif page == "Labelling (Egyptian set)":
+        page_labelling()
     elif page == "Live camera (optional)":
         page_live(detector, status, conf, iou)
     elif page == "Video (optional)":
