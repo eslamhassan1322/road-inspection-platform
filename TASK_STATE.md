@@ -41,19 +41,32 @@ with real code on a synthetic dataset and a real (tiny) YOLO checkpoint.
 | Video (optional) | **Works.** A clip produces **one** inspection record for the whole clip: the most confident detection of each class across the sampled frames, each labelled with its frame number, and the severity of the worst frame. Progress bar, Stop button, and limits on size, length and analysed frames. Verified in a browser with a real 4-second clip. |
 | Live camera (optional) | **Does not work in this Streamlit version.** The page, the component and the getUserMedia wiring are complete, but the component iframe never renders its content, so Start cannot be pressed. Hidden from the navigation behind `LIVE_CAMERA_ENABLED = False`. |
 
-## Built but not usable yet: the labelling page
+## Labelling page (rebuilt, working)
 
-The labelling page, its file layer (`app/labelling.py`, unit tested) and the
-drawing component (`app/components/annotator/`) are in the repository. **The
-canvas does not render in this Streamlit version**: the component iframe is
-created and its HTML is fetched, but it stays zero-height, so nothing can be
-drawn. Forcing an iframe height in CSS did not fix it.
+The labelling page was first drawn on an HTML canvas inside a custom Streamlit
+component. That canvas loaded but its iframe rendered at zero height, so nothing
+could be drawn. It has been **rebuilt with Streamlit's own widgets** in
+`app/labelling_page.py` and is now in the navigation
+(`LABELLING_PAGE_ENABLED = True`).
 
-Because a page showing an empty strip would be worse than no page, the entry is
-hidden from the navigation by `LABELLING_PAGE_ENABLED = False` in
-`app/streamlit_app.py`. Set it to True once the canvas renders and is verified in
-a browser. The label files themselves are written in the standard YOLO format and
-round-trip correctly (verified by hand and by the unit tests).
+How it works: the photo is drawn inside a Plotly figure whose axes are the
+photo's pixel coordinates, so dragging a rectangle on the photo returns the box
+in pixels. A second route types the four pixel numbers directly, which is the
+fallback if a browser will not drag. Boxes are stored as fractions of the image
+size, so the label is still correct on the full-size photo.
+
+Verified in a browser on 2026-12-11: dragged one box on a photo, switched class
+to D40, added a second box through the form, saved, and the page advanced with
+the message `Saved 2 box(es) to egypt_train_0000.txt`. The written file was read
+back by Ultralytics' own label loader (`verify_image_label`): 2 instances,
+classes 0 and 3, image shape 240x320, no error. The typed box came back at exactly
+the pixels entered (60,120)-(200,200).
+
+No keyboard shortcuts in this version: plain Streamlit widgets cannot receive key
+presses. The buttons on the right of the page are the workflow.
+
+The old canvas component (`app/components/annotator/`) is kept for reference and
+is no longer used.
 
 Also built: `eval/egyptian_eval.py`, which evaluates the trained model on the
 labelled Egyptian set and writes a comparison table against the RDD result. It

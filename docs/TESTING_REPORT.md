@@ -116,7 +116,9 @@ data layer and unconfirmed visually.
 | Check | Observed |
 | --- | --- |
 | Labelling file layer | Unit tested: write a label, read it back, coordinates survive; empty label kept; progress counts labelled vs unlabelled; `data.yaml` written for the set |
-| Labelling drawing surface | **Failed**: the component iframe loads but stays zero-height, so the canvas never appears. Hidden from the navigation behind `LABELLING_PAGE_ENABLED = False`. Not shipped as working |
+| Labelling drawing surface, canvas version | **Failed**: the component iframe loaded but stayed zero-height, so the canvas never appeared. This version was replaced, not shipped |
+| Labelling page, widget version | **Works.** Browser test on 2026-12-11: dragged one box on a photo, switched the class to D40, added a second box through the coordinate form, pressed Save and next. The page advanced with `Saved 2 box(es) to egypt_train_0000.txt` and the counters moved from 0 to 1 labelled |
+| Labelling file format | The written label was read back by Ultralytics' own loader (`verify_image_label`): 2 instances, classes 0 and 3, image shape 240x320, no error message. The typed box returned at exactly the pixels entered (60,120)-(200,200) |
 | Egyptian evaluation | Ran end to end on three labelled synthetic images with the smoke checkpoint: wrote `egyptian_metrics.json` and a comparison table with the RDD result, including the change per metric. The numbers are real but come from a one-epoch model on fake data |
 | Arabic interface | Verified: switched the sidebar selector to العربية in the browser. Navigation, page heading, metric labels, model panel and dashboard section headings render in Arabic; the computed layout direction of the main container is `rtl`; switching back to English restores it. Chart axis titles and some body text stay English by design |
 
@@ -148,7 +150,8 @@ State these honestly if you are asked.
   and the page renders, but no real video was analysed here.
 - **Windows and macOS.** Everything ran on Linux. The code avoids
   platform-specific paths, but the application was not started on Windows.
-- **The labelling canvas and the live camera component.** Neither renders here; see 5b and 5c.
+- **The live camera component.** It does not render here; see 5c. The labelling page no longer uses a component and was verified in a browser.
+- **Keyboard shortcuts on the labelling page.** There are none: plain Streamlit widgets cannot receive key presses, so the page uses buttons instead.
 - **Video with a real road video.** Tested with a synthetic clip built from two still images; the sampling and aggregation logic ran, but no real road footage was analysed.
 - **The Arabic interface beyond what is listed in 5b**: chart axis titles, expander labels and longer paragraphs remain English.
 - **Accessibility with a screen reader.** The alt text, table alternatives,

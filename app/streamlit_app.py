@@ -39,7 +39,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app import camera, config, database, i18n, labelling, reports, severity, styles, visualise  # noqa: E402
+from app import (  # noqa: E402
+    camera,
+    config,
+    database,
+    i18n,
+    labelling,
+    labelling_page,
+    reports,
+    severity,
+    styles,
+    visualise,
+)  # noqa: E402
 from app.inference import DamageDetector, ModelUnavailable, class_description  # noqa: E402
 
 st.set_page_config(
@@ -1269,14 +1280,12 @@ def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -
 
 ANNOTATOR_DIR = Path(__file__).resolve().parent / "components" / "annotator"
 
-# The labelling page is built and its file layer is unit tested, but the drawing
-# canvas does not render in this Streamlit version: the component iframe is
-# created and its HTML is fetched, yet it stays zero-height, so the canvas never
-# becomes visible and nothing can be drawn. Shipping a page that shows an empty
-# strip would be worse than not shipping it, so it stays out of the navigation
-# until that is fixed and verified in a browser. Set this to True then; the page
-# code below is complete and unchanged.
-LABELLING_PAGE_ENABLED = False
+# The labelling page now uses only Streamlit's own widgets (a Plotly photo
+# surface plus a coordinate form), so it renders everywhere. An earlier version
+# drew on an HTML canvas through a custom component and had to be hidden: that
+# component's iframe stayed at zero height in this Streamlit version, so nothing
+# could be drawn. The old component folder is kept for reference only.
+LABELLING_PAGE_ENABLED = True
 
 # Same story for the live camera: the page, the component and the getUserMedia
 # wiring are complete, but the component iframe never renders its content in this
@@ -1292,130 +1301,21 @@ def page_labelling() -> None:
     This page makes the project's most interesting result possible: an
     RDD-trained model measured on Egyptian roads. Nothing else can substitute for
     it, because no public Egyptian road damage dataset exists.
+
+    The page itself lives in app/labelling_page.py; this function only supplies
+    the header and the set folder, so the routing code stays readable.
     """
     page_header(
         "Labelling (Egyptian set)",
-        "Draw boxes on your own road photos. Each saved image writes a YOLO label file ready for training and evaluation.",
+        "Mark damage on your own road photos. Saving writes a YOLO label file ready for training and evaluation.",
     )
     notice(
         "This page writes to disk, unlike the inspection pages: the photos you add are copied into the set folder and "
         "each saved image gets a <code>.txt</code> label beside it. That is the point - a label is useless without its "
         "image. Nothing leaves this machine."
     )
-
     root_text = st.text_input("Set folder", value=str(labelling.DEFAULT_ROOT), key="label-root")
-    root = Path(root_text).expanduser()
-    labelling.structure(root)
-
-    with st.expander("Add photos to this set"):
-        uploaded = st.file_uploader(
-            "Road photos",
-            type=["jpg", "jpeg", "png", "bmp", "webp"],
-            accept_multiple_files=True,
-            key="label-uploads",
-        )
-        if uploaded:
-            for item in uploaded:
-                labelling.save_uploaded(item, root)
-            st.success(f"Added {len(uploaded)} photo(s) to {root / 'images'}.")
-
-    images = labelling.list_images(root)
-    counts = labelling.progress(root)
-    metrics = st.columns(3)
-    metrics[0].metric("Photos in set", counts["total"])
-    metrics[1].metric("Labelled", counts["labelled"])
-    metrics[2].metric("Remaining", counts["remaining"])
-
-    if not images:
-        st.info(
-            "No photos yet. Add some above, or copy them into "
-            f"`{root / 'images'}` yourself. Phone photos of a road are ideal: several per road, taken at walking pace."
-        )
-        return
-
-    if not ANNOTATOR_DIR.is_dir():
-        st.error("The annotator component is missing (app/components/annotator). Restore that folder to label images.")
-        return
-
-    # Resume point: the saved index, clamped to the images that exist now.
-    if "label_index" not in st.session_state:
-        st.session_state["label_index"] = min(labelling.load_state(root)["index"], len(images) - 1)
-    index = max(0, min(st.session_state["label_index"], len(images) - 1))
-    st.session_state["label_index"] = index
-    image_path = images[index]
-
-    left, right = st.columns([1, 3])
-    with left:
-        st.markdown(f"**Image {index + 1} of {len(images)}**")
-        muted(image_path.name)
-        status = "labelled" if labelling.is_labelled(image_path, root) else "not labelled yet"
-        st.markdown(f"Status: **{status}**")
-    with right:
-        if st.button("Jump to the first unlabelled image", key="label-jump"):
-            for position, candidate in enumerate(images):
-                if not labelling.is_labelled(candidate, root):
-                    st.session_state["label_index"] = position
-                    labelling.save_state(position, root)
-                    st.rerun()
-            st.info("Every image in the set already has a label file.")
-
-    boxes = labelling.read_label(image_path, root)
-    component = st.components.v1.declare_component("annotator", path=str(ANNOTATOR_DIR))
-    value = component(
-        image=labelling.image_data_url(image_path),
-        boxes=boxes,
-        classes=list(labelling.CLASS_CODES),
-        name=image_path.name,
-        key=f"annotator-{index}",
-    )
-
-    # The component returns its last value on every rerun, so an action is only
-    # handled once. Without this guard one click would save repeatedly.
-    if isinstance(value, dict):
-        token = f'{value.get("action")}|{value.get("name")}|{len(value.get("boxes") or [])}'
-        if token != st.session_state.get("annotator_seen"):
-            st.session_state["annotator_seen"] = token
-            action = value.get("action")
-            if action == "save":
-                labelling.write_label(image_path, value.get("boxes") or [], root)
-                labelling.write_classes(root)
-                labelling.write_data_yaml(root)
-                next_index = min(index + 1, len(images) - 1)
-                st.session_state["label_index"] = next_index
-                labelling.save_state(next_index, root)
-                st.session_state["label_flash"] = f"Saved {image_path.name}."
-                st.rerun()
-            elif action == "next":
-                st.session_state["label_index"] = min(index + 1, len(images) - 1)
-                labelling.save_state(st.session_state["label_index"], root)
-                st.rerun()
-            elif action == "prev":
-                st.session_state["label_index"] = max(index - 1, 0)
-                labelling.save_state(st.session_state["label_index"], root)
-                st.rerun()
-
-    if st.session_state.get("label_flash"):
-        st.success(st.session_state.pop("label_flash"))
-
-    with st.expander("Round-trip check: draw the saved label back onto the image"):
-        muted(
-            "This reads the .txt file that was written, converts it back to pixels and draws it on the photo. "
-            "If a box lands somewhere else here, the label is wrong and the file shows why."
-        )
-        if st.button("Draw the saved boxes", key="label-preview"):
-            st.session_state["label_preview"] = True
-        if st.session_state.get("label_preview"):
-            st.image(
-                labelling.draw_boxes_preview(image_path, root),
-                caption=f"{image_path.name} with the boxes stored in {labelling.label_path(image_path, root).name}.",
-                width="stretch",
-            )
-
-    st.markdown("#### Keyboard shortcuts")
-    muted(
-        "Click the image once so the drawing area has focus, then: 1-4 pick a class, D deletes the last box, "
-        "S saves and moves to the next image, N moves next without saving, P moves back."
-    )
+    labelling_page.render(Path(root_text).expanduser())
 
 
 # ---------------------------------------------------------------------------
