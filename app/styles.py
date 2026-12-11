@@ -115,8 +115,12 @@ CSS = f"""
      the message arrives before the parent is listening, and the drawing canvas
      then has no room to render. A minimum height here is a safety net; the
      component still grows beyond it if it reports a taller body. */
-  iframe[title="streamlit_app.annotator"] {{ min-height: 820px !important; height: 820px !important; }}
-  iframe[title="streamlit_app.live_camera"] {{ min-height: 420px !important; height: 420px !important; }}
+  /* The title attribute is "<module>.<component name>", which depends on which
+     file declared the component, so match on the suffix instead of the whole
+     string. Getting this wrong is what left both components as zero-height
+     strips: the HTML loaded, but there was no box to draw it in. */
+  iframe[title$="annotator"] {{ min-height: 860px !important; height: 860px !important; }}
+  iframe[title$="live_camera"] {{ min-height: 430px !important; height: 430px !important; }}
 
   /* Hide Streamlit's own toolbar: its icons come from a web font, and when that
      font is blocked the icon names appear as stray text over the interface. */
