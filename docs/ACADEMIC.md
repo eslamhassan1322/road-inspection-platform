@@ -241,10 +241,10 @@ and left off the map, never placed by guesswork.
 
 ## 13. Web Application Implementation
 
-Fifteen pages are in the navigation: Dashboard, Map and location, Road condition
-index, Road trends, Roads and segments, Labelling (Egyptian set), Survey mode, New
-inspection, Camera snapshot, Video (optional), History, Reports, Threshold trade-off,
-Model card and About. A sixteenth page, Live camera, is written but hidden behind a flag because its
+Sixteen pages are in the navigation: Dashboard, Map and location, Road condition
+index, Road trends, Roads and segments, Review, Labelling (Egyptian set), Survey mode,
+New inspection, Camera snapshot, Video (optional), History, Reports, Threshold
+trade-off, Model card and About. A seventeenth page, Live camera, is written but hidden behind a flag because its
 component does not render in this Streamlit version; that is recorded in the testing
 report rather than presented as a working feature.
 
@@ -345,6 +345,32 @@ missing a crack is not evidence that somebody fixed it; absence of evidence is b
 reported as absence of evidence. The repair claim is reserved for the human review
 workflow, where a person confirms it, and the wording is enforced in code with a test
 that asserts the word never appears in the computed status.
+
+## 13e. Human review, and why the model's rows are never edited
+
+A detector's output is a claim. A review workflow lets a person accept it, reject it,
+change the class or move the box, and - separately - confirm that a defect was
+actually repaired. Three decisions make that defensible.
+
+**Decisions live beside the output, not on top of it.** The `detections` table is
+never updated by a review. A decision is a row in `detection_reviews` keyed by the
+detection, and every decision also appends a row to `reviews` with the reviewer's name,
+the timestamp, the action, and the before and after state. That append-only trail is
+what lets somebody ask months later who changed what and on what basis, and it is why
+"reject" is a fact about a person's judgement rather than an erasure of the model's
+output.
+
+**Nothing unverified enters training.** `verified_training_rows()` returns only
+detections a person explicitly confirmed, with a named reviewer. Rejected detections
+and corrections are excluded, because a correction is one person's claim and has not
+been checked by a second reviewer. No training script consumes that function
+automatically; a training run has to ask for it.
+
+**"Repaired" is a human claim.** The model not detecting a class is not evidence that
+anybody fixed anything, which is why the trends page reports "not detected in the
+latest inspection" and only the review page's confirm-repair action sets a defect to
+repaired, recording who said so. This distinction is the difference between a system
+that reports what it saw and a system that quietly asserts work was done.
 
 ## 14. Results and Discussion
 

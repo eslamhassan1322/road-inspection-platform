@@ -24,11 +24,11 @@ show that message and their buttons stay disabled.
 | `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing. Plus the Kaggle notebook. |
 | `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
 | `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
-| `app/` | The Streamlit application: 15 pages - dashboard, map and location, road condition index, road trends, roads and segments, labelling the Egyptian set, survey mode, new inspection, camera snapshot, optional video, history, reports, threshold trade-off, model card, about - plus a live camera page that is hidden because it does not render in this Streamlit version. |
+| `app/` | The Streamlit application: 16 pages - dashboard, map and location, road condition index, road trends, roads and segments, review, labelling the Egyptian set, survey mode, new inspection, camera snapshot, optional video, history, reports, threshold trade-off, model card, about - plus a live camera page that is hidden because it does not render in this Streamlit version. |
 | `desktop/` | A separate offline desktop application for Windows: opens the webcam (or a video, or a folder of photos), draws the boxes in a local window, and writes the same records to the same database. See [desktop/README.md](desktop/README.md). |
 | `configs/` | `kaggle.yaml` (real training) and `smoke.yaml` (one-epoch wiring check). |
 | `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
-| `tests/` | The web application's unit tests: 90, all passing. |
+| `tests/` | The web application's unit tests: 97, all passing. |
 | `desktop/tests/` | The desktop application's own tests, run separately: `pytest desktop/tests` (17 passed, 1 skipped without an ONNX model). |
 | `docs/` | Setup, user guide, academic documentation, testing report. |
 | `TASK_STATE.md` | What is done, what is not, and what is left for you. |

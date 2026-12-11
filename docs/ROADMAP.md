@@ -44,7 +44,7 @@ Status lives in `TASK_STATE.md`; this file carries the plan.
 | Road Condition Index | Tested | 0-100 per road, four weighted components, bands as specified. Documented as a project-defined index, not an engineering standard. |
 | Image quality assessment | Tested | Blur, brightness, glare and resolution checked before inference, with the thresholds printed on the page and in `app/quality.py`. The warning does not block the analysis. |
 | Historical monitoring | Tested | Road trends page: condition over time, and new / persisting / not detected in the latest inspection per class, with no repair claim anywhere. `tests/test_trends.py`. Road segments are still typed strings, which is the next item. |
-| Human-in-the-loop review | Not Started | Nothing yet: no confirm/reject, no class correction, no box adjustment, no audit trail. |
+| Human-in-the-loop review | Tested | Review page: confirm, reject, correct the class, adjust the box, note, approve the record, confirm a repair. Decisions live in `detection_reviews`, every one appends to an append-only `reviews` audit trail, the model's rows are never modified, and only explicitly confirmed detections appear in a training export. `tests/test_reviews.py`. |
 | Egyptian dataset management, experiments A and B | In Progress | The labelling page writes YOLO labels and the Egyptian evaluation mode exists. Experiment A and B definitions and results do not. |
 | Road safety risk alerts with statuses | Not Started | Statuses required: Pending, Under Review, Action Required, Resolved. |
 | Confidence and uncertainty management | Not Started | A confidence threshold and a measured trade-off curve exist. Per-detection uncertainty reporting does not. |

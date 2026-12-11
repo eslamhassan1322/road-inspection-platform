@@ -27,6 +27,7 @@ The schema is created on demand, so a fresh clone needs no migration step.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -98,6 +99,34 @@ CREATE TABLE IF NOT EXISTS road_segments (
     notes        TEXT,
     created_at   TEXT NOT NULL,
     UNIQUE (road_id, label)
+);
+
+-- Human review. The model's own rows are never rewritten: a reviewer's decision lives
+-- in detection_reviews, and every decision is appended to reviews as an audit row with
+-- who did it, when, and the before and after state.
+CREATE TABLE IF NOT EXISTS detection_reviews (
+    detection_id INTEGER PRIMARY KEY REFERENCES detections(id) ON DELETE CASCADE,
+    status       TEXT NOT NULL CHECK (status IN ('confirmed', 'rejected', 'corrected')),
+    class_code   TEXT,
+    x1           REAL,
+    y1           REAL,
+    x2           REAL,
+    y2           REAL,
+    reviewer     TEXT NOT NULL,
+    reviewed_at  TEXT NOT NULL,
+    note         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id INTEGER REFERENCES inspections(id) ON DELETE CASCADE,
+    detection_id  INTEGER,
+    action        TEXT NOT NULL,
+    reviewer      TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    before_json   TEXT,
+    after_json    TEXT,
+    note          TEXT
 );
 
 -- A survey is one pass along one road: several photos, analysed together, with
@@ -1209,3 +1238,211 @@ def segment_history(segment_id: int, db_path: Path | str | None = None) -> list[
         item["area_share"] = 0.0
         history.append(item)
     return history
+
+
+# ---------------------------------------------------------------------------
+# human review: decisions kept apart from the model's own output
+# ---------------------------------------------------------------------------
+
+REVIEW_ACTIONS = (
+    "confirm",
+    "reject",
+    "correct_class",
+    "adjust_box",
+    "note",
+    "approve_record",
+    "confirm_repair",
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _append_review(
+    connection,
+    inspection_id: int | None,
+    detection_id: int | None,
+    action: str,
+    reviewer: str,
+    before: dict | None,
+    after: dict | None,
+    note: str | None,
+) -> int:
+    """Write one audit row. Every review action goes through here, so no decision can
+    be made without leaving a trace of who made it and what changed."""
+    cursor = connection.execute(
+        """
+        INSERT INTO reviews (inspection_id, detection_id, action, reviewer, created_at, before_json, after_json, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            inspection_id,
+            detection_id,
+            action,
+            (reviewer or "unknown").strip() or "unknown",
+            _now(),
+            json.dumps(before, sort_keys=True) if before is not None else None,
+            json.dumps(after, sort_keys=True) if after is not None else None,
+            (note or "").strip() or None,
+        ),
+    )
+    return int(cursor.lastrowid)
+
+
+def review_detection(
+    detection_id: int,
+    status: str,
+    reviewer: str,
+    class_code: str | None = None,
+    box: tuple[float, float, float, float] | None = None,
+    note: str | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    """Record a reviewer's decision about one detection.
+
+    The detection row itself is never modified: the decision, the corrected class and
+    any corrected box live in ``detection_reviews``. That separation is what lets the
+    model's original output be audited later, and it is why a correction cannot leak
+    into training by accident.
+    """
+    if status not in {"confirmed", "rejected", "corrected"}:
+        raise ValueError("A detection review must be confirmed, rejected or corrected.")
+    with connect(db_path) as connection:
+        detection = connection.execute(
+            "SELECT * FROM detections WHERE id = ?", (int(detection_id),)
+        ).fetchone()
+        if detection is None:
+            raise ValueError("That detection does not exist.")
+        before = dict(detection)
+        connection.execute(
+            """
+            INSERT INTO detection_reviews (detection_id, status, class_code, x1, y1, x2, y2, reviewer, reviewed_at, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(detection_id) DO UPDATE SET
+                status = excluded.status, class_code = excluded.class_code,
+                x1 = excluded.x1, y1 = excluded.y1, x2 = excluded.x2, y2 = excluded.y2,
+                reviewer = excluded.reviewer, reviewed_at = excluded.reviewed_at, note = excluded.note
+            """,
+            (
+                int(detection_id),
+                status,
+                class_code,
+                box[0] if box else None,
+                box[1] if box else None,
+                box[2] if box else None,
+                box[3] if box else None,
+                (reviewer or "unknown").strip() or "unknown",
+                _now(),
+                (note or "").strip() or None,
+            ),
+        )
+        action = "confirm" if status == "confirmed" else "reject" if status == "rejected" else (
+            "adjust_box" if box else "correct_class"
+        )
+        after = {"status": status, "class_code": class_code, "box": list(box) if box else None, "note": note}
+        return _append_review(
+            connection, int(before["inspection_id"]), int(detection_id), action, reviewer, before, after, note
+        )
+
+
+def approve_record(inspection_id: int, reviewer: str, note: str | None = None,
+                   db_path: Path | str | None = None) -> int:
+    """Mark a record as reviewed and approved by a named person."""
+    with connect(db_path) as connection:
+        record = connection.execute("SELECT * FROM inspections WHERE id = ?", (int(inspection_id),)).fetchone()
+        if record is None:
+            raise ValueError("That inspection does not exist.")
+        connection.execute("UPDATE inspections SET status = 'reviewed' WHERE id = ?", (int(inspection_id),))
+        return _append_review(
+            connection, int(inspection_id), None, "approve_record", reviewer,
+            {"status": record["status"]}, {"status": "reviewed"}, note,
+        )
+
+
+def add_note(inspection_id: int, reviewer: str, note: str, db_path: Path | str | None = None) -> int:
+    """Attach a reviewer's note to a record, as an audit row."""
+    if not (note or "").strip():
+        raise ValueError("A note needs some text.")
+    with connect(db_path) as connection:
+        return _append_review(connection, int(inspection_id), None, "note", reviewer, None, None, note)
+
+
+def reviews_for(inspection_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """The audit trail for one record, oldest first."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM reviews WHERE inspection_id = ? ORDER BY id", (int(inspection_id),)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def detection_reviews_for(inspection_id: int, db_path: Path | str | None = None) -> dict[int, dict]:
+    """The current review decision per detection, keyed by detection id."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT r.* FROM detection_reviews r
+            JOIN detections d ON d.id = r.detection_id
+            WHERE d.inspection_id = ?
+            """,
+            (int(inspection_id),),
+        ).fetchall()
+    return {int(row["detection_id"]): dict(row) for row in rows}
+
+
+def confirm_repair(
+    location_key: str,
+    class_code: str,
+    reviewer: str,
+    note: str | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    """A person states that a defect has actually been repaired.
+
+    This is the only path that turns a defect into "repaired". The model not detecting
+    a class is not evidence of a repair, and the trends page says so; this function
+    records a human's claim, with their name and the time, and the register row keeps
+    who confirmed it.
+    """
+    with connect(db_path) as connection:
+        row = connection.execute(
+            "SELECT * FROM defects WHERE location_key = ? AND class_code = ?",
+            (location_key, class_code),
+        ).fetchone()
+        if row is None:
+            raise ValueError("No registered defect matches that road and class.")
+        before = dict(row)
+        connection.execute(
+            """
+            UPDATE defects SET status = 'repaired', resolved_at = ?, resolved_by_inspection_id = NULL
+            WHERE id = ?
+            """,
+            (_now(), int(row["id"])),
+        )
+        after = {"status": "repaired", "reviewer": reviewer, "note": note}
+        return _append_review(connection, None, None, "confirm_repair", reviewer, before, after,
+                              note or f"{class_code} at {location_key}")
+
+
+def verified_training_rows(db_path: Path | str | None = None) -> list[dict]:
+    """Detections a person has confirmed, in a form a training set could use.
+
+    Deliberately narrow: only detections whose review status is ``confirmed``, with a
+    named reviewer. Rejected and corrected rows are excluded, because a correction is a
+    claim about the model that has not been verified against a second reviewer, and
+    nothing here is exported automatically - a training run must ask for this list.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT d.id AS detection_id, d.inspection_id, d.class_code, d.confidence,
+                   d.x1, d.y1, d.x2, d.y2, i.source_name, r.reviewer, r.reviewed_at
+            FROM detection_reviews r
+            JOIN detections d ON d.id = r.detection_id
+            JOIN inspections i ON i.id = d.inspection_id
+            WHERE r.status = 'confirmed' AND r.reviewer IS NOT NULL AND TRIM(r.reviewer) <> ''
+            ORDER BY r.reviewed_at
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]

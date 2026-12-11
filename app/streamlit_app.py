@@ -51,6 +51,7 @@ from app import (  # noqa: E402
     map_page,
     quality,
     rci_page,
+    review_page,
     roads_page,
     trends_page,
     versions,
@@ -1223,6 +1224,24 @@ def page_roads() -> None:
 
 
 # ---------------------------------------------------------------------------
+# page: human review
+# ---------------------------------------------------------------------------
+
+def page_review() -> None:
+    """Review the model's detections, approve a record, or confirm a repair."""
+    page_header(
+        "Review",
+        "Confirm, reject or correct what the model found. The model's own rows are never changed.",
+    )
+    notice(
+        "Every decision is stored beside the detection, with your name and the time, in an append-only audit trail. "
+        "Nothing you correct is used for training unless a person explicitly confirms it, and <strong>repaired</strong> "
+        "is only ever set here, by a person."
+    )
+    review_page.render()
+
+
+# ---------------------------------------------------------------------------
 # page: video (optional extra)
 # ---------------------------------------------------------------------------
 
@@ -1858,6 +1877,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         pages.insert(2, "Road condition index")
         pages.insert(3, "Road trends")
         pages.insert(4, "Roads and segments")
+        pages.insert(5, "Review")
         pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
@@ -1920,6 +1940,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Review":
+        page_review()
     elif page == "Roads and segments":
         page_roads()
     elif page == "Road trends":
