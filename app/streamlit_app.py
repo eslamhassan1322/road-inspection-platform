@@ -201,6 +201,8 @@ def run_inspection(
     source_type: str = "image",
     frame_index: int | None = None,
     road_type: str = severity.DEFAULT_ROAD_TYPE,
+    survey_id: int | None = None,
+    survey_position: int | None = None,
 ) -> dict:
     """Detect, assess, draw and store one frame. Returns everything to display.
 
@@ -231,6 +233,8 @@ def run_inspection(
         "recommendation": assessment.recommendation,
         "road_type": priority_info["road_type"],
         "priority_score": priority_info["priority_score"],
+        "survey_id": survey_id,
+        "survey_position": survey_position,
     }
 
     original_bytes = annotated_bytes = None
@@ -713,6 +717,257 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
         st.divider()
         before_after_section(st.session_state["last_result"])
 
+
+# ---------------------------------------------------------------------------
+# page: survey mode
+# ---------------------------------------------------------------------------
+
+def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
+    """Analyse a whole pass along one road and report it as one survey.
+
+    Why it exists: one photo tells a maintenance engineer almost nothing, because
+    the same pothole photographed twice looks like two defects. A survey groups
+    the photos of one road into one pass, keeps every individual inspection
+    record, and adds the summary a decision needs: how much damage, of which
+    class, how bad, and which photo was worst.
+
+    The summary is computed from the stored inspection rows
+    (``database.survey_summary``), never from anything held in the page, so it
+    cannot drift away from the records behind it.
+    """
+    page_header(
+        "Survey mode",
+        "Photograph a road in several shots, analyse them as one pass, and get one summary of its condition.",
+    )
+    notice(
+        "A survey only groups records: every photo still gets its own inspection row, its own report reference and its "
+        "own entry in the defect register. Deleting a survey would not delete an inspection."
+    )
+
+    surveys = database.list_surveys()
+    labels = {
+        row["id"]: f"#{row['id']} {row['name']}" + (f" - {row['location']}" if row.get("location") else "")
+        for row in surveys
+    }
+    options = [0] + [row["id"] for row in surveys]
+
+    left, right = st.columns([2, 3])
+    with left:
+        st.markdown("#### 1. Pick the road")
+        chosen = st.selectbox(
+            "Survey",
+            options,
+            format_func=lambda value: "Create a new survey" if value == 0 else labels.get(value, str(value)),
+            key="survey-pick",
+        )
+    with right:
+        if chosen == 0:
+            st.markdown("#### New survey")
+            name = st.text_input("Survey name", placeholder="e.g. El Haram street, northbound", key="survey-name")
+            location = location_input("survey")
+            road_type = road_type_input("survey")
+            notes = st.text_input("Notes (optional)", key="survey-notes")
+            if st.button("Create survey", type="primary"):
+                if not name.strip():
+                    st.error("Give the survey a name, so its summary can be recognised later.")
+                else:
+                    new_id = database.create_survey(name, location, road_type, notes)
+                    st.session_state["survey_id"] = new_id
+                    st.rerun()
+        else:
+            st.session_state["survey_id"] = chosen
+            st.markdown("#### The road this survey covers")
+            survey = database.get_survey(chosen) or {}
+            muted(
+                f"{survey.get('name', '')}"
+                + (f" at {survey['location']}" if survey.get("location") else " with no location given")
+                + (f", {survey['road_type']} road" if survey.get("road_type") else "")
+                + f". Created {survey.get('created_at', '')}."
+            )
+
+    survey_id = st.session_state.get("survey_id")
+    if not survey_id or not database.get_survey(survey_id):
+        if surveys:
+            muted("Pick one of the existing surveys above, or create a new one, to add photos to it.")
+        return
+
+    survey = database.get_survey(survey_id) or {}
+    summary = database.survey_summary(survey_id)
+    st.divider()
+    st.markdown(f"#### 2. Photos for {survey.get('name', 'this survey')}")
+
+    if not status["available"]:
+        notice(
+            "<strong>Model inference is unavailable.</strong> " + status["reason"]
+            + " Photos cannot be analysed until weights are in place."
+        )
+        return
+
+    uploaded = st.file_uploader(
+        "Road photos for this survey",
+        type=config.ALLOWED_IMAGE_TYPES,
+        accept_multiple_files=True,
+        key="survey-uploads",
+        help=f"Several shots of the same road, up to {config.MAX_BATCH_IMAGES} in one batch.",
+    )
+    keep = st.checkbox("Keep the images with the records", value=False, key="survey-keep")
+    next_position = summary["images"] + 1
+
+    if uploaded and len(uploaded) > config.MAX_BATCH_IMAGES:
+        st.error(
+            f"{len(uploaded)} photos is over the {config.MAX_BATCH_IMAGES} limit for one batch. Add them in smaller groups."
+        )
+        uploaded = None
+
+    if uploaded and st.button(f"Analyse {len(uploaded)} photo(s)", type="primary"):
+        progress = st.progress(0.0, text="Starting...")
+        rows = []
+        failures = []
+        for offset, item in enumerate(uploaded):
+            progress.progress(offset / len(uploaded), text=f"Analysing {item.name} ({offset + 1} of {len(uploaded)})")
+            image, error = validate_image(item)
+            if error:
+                failures.append((item.name, error))
+                continue
+            try:
+                result = run_inspection(
+                    image,
+                    item.name,
+                    survey.get("location") or "",
+                    keep,
+                    detector,
+                    conf,
+                    iou,
+                    road_type=survey.get("road_type") or severity.DEFAULT_ROAD_TYPE,
+                    survey_id=survey_id,
+                    survey_position=next_position + offset,
+                )
+            except Exception as exc:  # noqa: BLE001 - shown to the user, never swallowed
+                failures.append((item.name, str(exc)))
+                continue
+            rows.append(result)
+        progress.progress(1.0, text="Done.")
+        st.session_state["survey_batch"] = rows
+        st.session_state["survey_failures"] = failures
+        st.rerun()
+
+    failures = st.session_state.get("survey_failures") or []
+    if failures:
+        st.error("Some photos were not analysed: " + "; ".join(f"{name}: {reason}" for name, reason in failures))
+
+    batch = st.session_state.get("survey_batch") or []
+    if batch:
+        st.success(f"Analysed {len(batch)} photo(s) into survey #{survey_id}.")
+        st.dataframe(
+            [
+                {
+                    "photo": item["source_name"],
+                    "record": item["report_reference"],
+                    "defects": len(item["detections"]),
+                    "severity": item["assessment"].level,
+                    "priority": item["priority"]["priority_score"],
+                }
+                for item in batch
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+        summary = database.survey_summary(survey_id)
+
+    st.divider()
+    st.markdown("#### 3. Survey summary")
+    if summary["images"] == 0:
+        st.info("No photos analysed in this survey yet, so there is nothing to summarise.")
+    else:
+        metrics = st.columns(4)
+        metrics[0].metric("Photos analysed", summary["images"])
+        metrics[1].metric("Defects found", summary["detections"])
+        metrics[2].metric("Worst severity score", f"{summary['worst_severity_score']:.1f}")
+        metrics[3].metric("Top priority score", f"{summary['top_priority']:.1f}")
+
+        table_left, table_right = st.columns(2)
+        with table_left:
+            st.markdown("##### Defects by class")
+            if summary["per_class"]:
+                st.dataframe(
+                    [{"class": row["class_code"], "count": row["count"]} for row in summary["per_class"]],
+                    width="stretch",
+                    hide_index=True,
+                )
+            else:
+                muted("No defects were detected in these photos.")
+        with table_right:
+            st.markdown("##### Photos by severity")
+            st.dataframe(
+                [{"severity": level, "photos": count} for level, count in sorted(summary["per_severity"].items())],
+                width="stretch",
+                hide_index=True,
+            )
+
+        if summary["worst"]:
+            worst = summary["worst"]
+            muted(
+                f"Worst photo: {worst['source_name']} ({worst['report_reference']}), severity {worst['severity_level']} "
+                f"at {worst['severity_score']:.1f}. Severity comes from a documented rule over the detections, not from "
+                "a second model."
+            )
+
+        inspections = database.survey_inspections(survey_id)
+        st.markdown("##### Photos in this survey")
+        st.dataframe(inspections, width="stretch", hide_index=True)
+
+        # The CSV is built from the same stored rows that are on screen, so the
+        # download and the table can never disagree.
+        import csv as _csv
+        import io as _io
+
+        buffer = _io.StringIO()
+        writer = _csv.writer(buffer)
+        writer.writerow(
+            ["survey", "record", "created_at", "photo", "defects", "severity", "severity_score", "priority", "road_type"]
+        )
+        for row in inspections:
+            writer.writerow(
+                [
+                    survey.get("name", ""),
+                    row["report_reference"],
+                    row["created_at"],
+                    row["source_name"],
+                    row["detection_count"],
+                    row["severity_level"],
+                    row["severity_score"],
+                    row["priority_score"],
+                    row["road_type"],
+                ]
+            )
+        st.download_button(
+            "Download the survey as CSV",
+            data=buffer.getvalue().encode("utf-8"),
+            file_name=f"survey-{survey_id}.csv",
+            mime="text/csv",
+        )
+
+    st.divider()
+    st.markdown("#### All surveys")
+    if surveys:
+        st.dataframe(
+            [
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "location": row.get("location") or "",
+                    "road_type": row.get("road_type") or "",
+                    "photos": row["inspection_count"],
+                    "defects": row["detection_count"],
+                    "created_at": row["created_at"],
+                }
+                for row in surveys
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+    else:
+        muted("No surveys yet.")
 
 # ---------------------------------------------------------------------------
 # page: video (optional extra)
@@ -1345,6 +1600,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
             "Reports",
             "About",
         ]
+        pages.insert(2, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
         if LABELLING_PAGE_ENABLED:
@@ -1396,6 +1652,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Survey mode":
+        page_survey(detector, status, conf, iou)
     elif page == "Camera snapshot":
         page_camera(detector, status, conf, iou)
     elif page == "Labelling (Egyptian set)":

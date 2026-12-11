@@ -60,7 +60,22 @@ CREATE TABLE IF NOT EXISTS inspections (
     linked_inspection_id INTEGER,
     status           TEXT NOT NULL DEFAULT 'open',
     resolved_at      TEXT,
-    resolved_by_inspection_id INTEGER
+    resolved_by_inspection_id INTEGER,
+    survey_id        INTEGER,
+    survey_position  INTEGER
+);
+
+-- A survey is one pass along one road: several photos, analysed together, with
+-- one summary. The inspections keep their own records; the survey only groups
+-- them, so deleting a survey never loses an inspection.
+CREATE TABLE IF NOT EXISTS surveys (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    location     TEXT,
+    location_key TEXT,
+    road_type    TEXT,
+    notes        TEXT,
+    created_at   TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS defects (
@@ -118,6 +133,8 @@ _ADDED_COLUMNS = [
     ("status", "TEXT NOT NULL DEFAULT 'open'"),
     ("resolved_at", "TEXT"),
     ("resolved_by_inspection_id", "INTEGER"),
+    ("survey_id", "INTEGER"),
+    ("survey_position", "INTEGER"),
 ]
 
 
@@ -174,8 +191,8 @@ def save_inspection(
                 imgsz, conf_threshold, iou_threshold, image_width, image_height,
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
-                linked_inspection_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                linked_inspection_id, survey_id, survey_position
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -199,6 +216,8 @@ def save_inspection(
                 record.get("priority_score"),
                 normalise_location(record.get("location")),
                 record.get("linked_inspection_id"),
+                record.get("survey_id"),
+                record.get("survey_position"),
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -625,3 +644,139 @@ def defect_counts(db_path: Path | str | None = None) -> dict:
             """
         ).fetchone()
     return {"open": row["open_count"] or 0, "resolved": row["resolved_count"] or 0}
+
+
+# ---------------------------------------------------------------------------
+# surveys: one pass along one road
+# ---------------------------------------------------------------------------
+
+def create_survey(
+    name: str,
+    location: str | None = None,
+    road_type: str | None = None,
+    notes: str | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    """Create a survey and return its id.
+
+    A survey is deliberately thin: a name, where it was, and what kind of road.
+    Everything measured about it is derived from the inspections linked to it, so
+    the summary can never disagree with the records behind it.
+    """
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("A survey needs a name.")
+    with connect(db_path) as connection:
+        cursor = connection.execute(
+            "INSERT INTO surveys (name, location, location_key, road_type, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                clean_name,
+                (location or "").strip() or None,
+                normalise_location(location),
+                road_type,
+                (notes or "").strip() or None,
+                datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def list_surveys(limit: int = 50, db_path: Path | str | None = None) -> list[dict]:
+    """Every survey with how many inspections it holds, newest first."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT s.*, COUNT(i.id) AS inspection_count,
+                   COALESCE(SUM(i.detection_count), 0) AS detection_count
+            FROM surveys s
+            LEFT JOIN inspections i ON i.survey_id = s.id
+            GROUP BY s.id
+            ORDER BY s.id DESC
+            LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_survey(survey_id: int, db_path: Path | str | None = None) -> dict | None:
+    with connect(db_path) as connection:
+        row = connection.execute("SELECT * FROM surveys WHERE id = ?", (int(survey_id),)).fetchone()
+    return dict(row) if row else None
+
+
+def survey_inspections(survey_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """The inspections in one survey, in the order they were analysed."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT id, report_reference, created_at, source_name, survey_position,
+                   detection_count, severity_level, severity_score, priority_score, road_type
+            FROM inspections
+            WHERE survey_id = ?
+            ORDER BY COALESCE(survey_position, 999999), id
+            """,
+            (int(survey_id),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def survey_summary(survey_id: int, db_path: Path | str | None = None) -> dict:
+    """Everything the survey page reports, computed from the stored records.
+
+    Nothing here is estimated: every number is a COUNT, SUM or MAX over rows that
+    were written when the images were analysed.
+    """
+    with connect(db_path) as connection:
+        survey = connection.execute("SELECT * FROM surveys WHERE id = ?", (int(survey_id),)).fetchone()
+        if survey is None:
+            return {}
+        totals = connection.execute(
+            """
+            SELECT COUNT(*) AS images,
+                   COALESCE(SUM(detection_count), 0) AS detections,
+                   COALESCE(MAX(severity_score), 0) AS worst_severity_score,
+                   COALESCE(MAX(priority_score), 0) AS top_priority,
+                   MIN(created_at) AS first_at,
+                   MAX(created_at) AS last_at
+            FROM inspections WHERE survey_id = ?
+            """,
+            (int(survey_id),),
+        ).fetchone()
+        per_class = connection.execute(
+            """
+            SELECT d.class_code, COUNT(*) AS count
+            FROM detections d JOIN inspections i ON i.id = d.inspection_id
+            WHERE i.survey_id = ?
+            GROUP BY d.class_code ORDER BY count DESC
+            """,
+            (int(survey_id),),
+        ).fetchall()
+        per_severity = connection.execute(
+            """
+            SELECT severity_level, COUNT(*) AS count
+            FROM inspections WHERE survey_id = ?
+            GROUP BY severity_level
+            """,
+            (int(survey_id),),
+        ).fetchall()
+        worst = connection.execute(
+            """
+            SELECT id, report_reference, source_name, severity_level, severity_score
+            FROM inspections WHERE survey_id = ?
+            ORDER BY severity_score DESC, id ASC LIMIT 1
+            """,
+            (int(survey_id),),
+        ).fetchone()
+    return {
+        "survey": dict(survey),
+        "images": totals["images"],
+        "detections": totals["detections"],
+        "per_class": [dict(row) for row in per_class],
+        "per_severity": {row["severity_level"]: row["count"] for row in per_severity},
+        "worst_severity_score": totals["worst_severity_score"],
+        "top_priority": totals["top_priority"],
+        "first_at": totals["first_at"],
+        "last_at": totals["last_at"],
+        "worst": dict(worst) if worst else None,
+    }

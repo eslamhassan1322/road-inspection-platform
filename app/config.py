@@ -44,6 +44,10 @@ DEFAULT_IMGSZ = 640
 # Upload limits. Streamlit reads the file into memory, so a cap protects a
 # laptop with 8 GB of RAM from a 200 MB photo.
 MAX_IMAGE_MB = 25
+
+# How many photos one survey batch may analyse in a single press. A cap keeps a
+# stray multi-select from occupying the machine for minutes.
+MAX_BATCH_IMAGES = 20
 MAX_VIDEO_MB = 200
 # A clip longer than this is refused outright, so a long video cannot turn one
 # click into ten minutes of work. Three minutes at one sampled frame per second
