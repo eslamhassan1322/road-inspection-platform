@@ -41,6 +41,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from app import (  # noqa: E402
     camera,
+    model_card_page,
     config,
     database,
     i18n,
@@ -49,6 +50,7 @@ from app import (  # noqa: E402
     reports,
     severity,
     styles,
+    threshold_page,
     visualise,
 )  # noqa: E402
 from app.inference import DamageDetector, ModelUnavailable, class_description  # noqa: E402
@@ -970,6 +972,36 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
         muted("No surveys yet.")
 
 # ---------------------------------------------------------------------------
+# page: threshold trade-off and model card
+# ---------------------------------------------------------------------------
+
+def page_threshold(conf: float) -> None:
+    """Show the measured cost of the confidence threshold in the sidebar."""
+    page_header(
+        "Threshold trade-off",
+        "See what the confidence threshold costs: precision and recall measured at each threshold on the same split.",
+    )
+    notice(
+        "Every threshold is a compromise. Raising it makes the detector report fewer false defects and miss more real "
+        "ones. The curve below is measured, not estimated, and the page says which weights it came from."
+    )
+    threshold_page.render(conf)
+
+
+def page_model_card() -> None:
+    """Show the model card, generated from the run artifacts."""
+    page_header(
+        "Model card",
+        "What this model is, what it was trained on, what it measured, and what it must not be used for.",
+    )
+    notice(
+        "Generated from the files in this checkout each time the page opens. Anything never measured is marked "
+        "<strong>not measured</strong>, so an absent number cannot be mistaken for a good one."
+    )
+    model_card_page.render()
+
+
+# ---------------------------------------------------------------------------
 # page: video (optional extra)
 # ---------------------------------------------------------------------------
 
@@ -1605,6 +1637,8 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
             pages.insert(4, "Live camera (optional)")
         if LABELLING_PAGE_ENABLED:
             pages.insert(3, "Labelling (Egyptian set)")
+        pages.insert(len(pages) - 1, "Threshold trade-off")
+        pages.insert(len(pages) - 1, "Model card")
         page = st.radio(
             "Navigate",
             pages,
@@ -1666,6 +1700,10 @@ def main() -> None:
         page_history()
     elif page == "Reports":
         page_reports()
+    elif page == "Threshold trade-off":
+        page_threshold(conf)
+    elif page == "Model card":
+        page_model_card()
     else:
         page_about(detector, status)
 
