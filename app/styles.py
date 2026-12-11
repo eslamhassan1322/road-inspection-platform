@@ -102,6 +102,14 @@ CSS = f"""
   section[data-testid="stSidebar"] {{ background: {PRIMARY_LIGHT}; }}
   section[data-testid="stSidebar"] .stRadio label {{ font-size: .95rem; }}
 
+  /* Protect Streamlit's icon fonts. They are ligature fonts: if a global font
+     rule overrides them, the icon name prints as text ("arrow_right" instead of
+     an arrow). Naming the font explicitly here keeps the icons as icons. */
+  [data-testid="stIconMaterial"],
+  span.material-symbols-rounded,
+  span.material-icons,
+  .material-symbols-rounded {{ font-family: "Material Symbols Rounded", "Material Icons" !important; }}
+
   /* Hide Streamlit's own toolbar: its icons come from a web font, and when that
      font is blocked the icon names appear as stray text over the interface. */
   [data-testid="stToolbar"], [data-testid="stDecoration"], footer {{ display: none !important; }}

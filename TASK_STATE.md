@@ -20,6 +20,33 @@ with real code on a synthetic dataset and a real (tiny) YOLO checkpoint.
 * The **weights are absent by design**. `runs/` is gitignored. The app detects
   this and reports inference as unavailable instead of inventing boxes.
 
+## Queue for the next round (approved, not built)
+
+These are approved and designed but **not implemented**. Nothing in the app
+pretends to have them.
+
+1. **Road-type weighting.** A per-inspection choice of highway / arterial /
+   local, multiplying severity into a separate *priority* score. Priority must
+   stay a separate field from the severity label so the severity itself remains
+   explainable. Multipliers documented in `app/severity.py` and in
+   `docs/ACADEMIC.md`.
+2. **Open-defect age.** A defect stays open until a later inspection at the same
+   location no longer finds it. Needs an `open_since` / `resolved_at` column on
+   inspections, and a dashboard list of the oldest open High-severity items.
+3. **Before and after.** Link a new inspection to an earlier one at the same
+   location, show both side by side, and mark the earlier one resolved when the
+   new one no longer finds the defect.
+4. **Arabic and English UI** with a toggle. UI strings only; the documentation is
+   not machine-translated.
+5. **Survey mode.** Upload a folder of photos of one road, get a ranked list by
+   priority. Must reuse `app.inference`, `app.severity` and the priority logic,
+   not re-implement them.
+6. **Threshold trade-off view.** Precision and recall against confidence
+   threshold, read from a real `eval/results/metrics.json` sweep. No invented
+   curve: if no sweep file exists, the page says so.
+7. **Model card page.** Training data, limits, known failure modes and how it was
+   evaluated, specific rather than promotional.
+
 ## Stage log
 
 ### Stage 8 - Integration and testing (done)
