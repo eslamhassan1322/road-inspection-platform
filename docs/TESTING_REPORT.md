@@ -202,3 +202,16 @@ code fails the first test immediately.
 `DamageDetector`, so it had the same swap and is fixed by the same change. Its ONNX
 backend was already correct.
 
+## 5e. Survey mode, threshold view, model card, desktop merge
+
+| Check | Observed |
+| --- | --- |
+| Survey mode, end to end | Browser test: created "El Haram street, northbound" at a typed location, added three photos, pressed Analyse. Page reported "Analysed 3 photo(s) into survey #1", 3 photos, 1528 defects, worst severity 82.6. The database holds three inspections (RIP-20261211-00007/8/9) linked to survey 1 with positions 1-3. The counts come from the smoke checkpoint on synthetic images, so they prove the grouping and the summary arithmetic, not the model |
+| Survey summary source | Unit tested against records written through `save_inspection`: only the survey's own inspections are counted, per-class and per-severity counts match, the worst photo is the highest severity score, and an unnamed survey is refused |
+| Threshold page, real data | Browser test with a sweep produced by `eval/threshold_sweep.py`: the chart draws, the page prints which weights and dataset produced it, and it warns that the best measured F1 (0.0575 at confidence 0.05) sits at a different threshold than the one in use (0.25) |
+| Threshold sweep correctness | A first version called `val()` once per threshold and returned identical precision and recall for every threshold after the first, because Ultralytics reports mean precision and recall at the F1 peak. Rewritten to validate once and read the measured precision-recall curve at each threshold; the values now differ per threshold, and mAP is reported once because it does not depend on the threshold |
+| Model card generation | `python eval/model_card.py` writes `docs/MODEL_CARD.md` from the artifacts. With the smoke run present it reports the real training arguments (yolov8n, 1 epoch, 320 px, cpu); the dataset report, RDD evaluation and Egyptian transfer sections read **Not measured** because those files do not exist in this checkout |
+| Model card honesty | Unit tested: missing sources produce "Not measured" sections, and a metrics file that exists is reproduced with its values, including a per-class row |
+| Desktop application | Merged unchanged from the delivered zip (27 files). Its own suite: 17 passed, 1 skipped (the skip needs an exported `desktop/models/best.onnx`). Not run here: no display and no ONNX model, so the window was never opened |
+| Test collection after the merge | Both test folders are packages named `tests`, so a bare `pytest` could not import either suite. Added `pytest.ini` with importlib import mode and `testpaths = tests`; the desktop suite runs explicitly with `pytest desktop/tests` |
+

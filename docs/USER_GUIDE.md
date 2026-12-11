@@ -56,17 +56,67 @@ The result is saved to the history automatically with a reference number
 Same flow with the webcam. Allow camera access when asked, take the photo, press
 **Inspect this frame**. The frame is held in memory and is not uploaded anywhere.
 
-## Live camera (optional)
+## Survey mode
 
-Press **Start camera** and the app annotates frames as they arrive, roughly one
-per second on a laptop CPU. Not video rate, and the page says so. Live frames are
-not stored. An addition beyond the approved objectives: be ready to justify it.
+Use this when you have several photos of the same road and want one answer, not
+five.
+
+1. Pick **Create a new survey** and give it a name, a location and a road type, or
+   pick an existing survey to add more photos to it.
+2. Add the photos and press **Analyse N photo(s)**.
+3. Read the summary: photos analysed, defects found, worst severity, top
+   priority, defects per class, photos per severity, and the worst photo.
+   **Download the survey as CSV** saves the same table.
+
+Every photo is still its own inspection with its own report reference, and every
+defect still goes into the open-defect register. The survey only groups them, so
+nothing is lost if a survey is deleted.
+
+## Labelling the Egyptian set
+
+This is how the project measures whether an RDD-trained model transfers to
+Egyptian roads. Point the page at a set folder, add road photos, then:
+
+- pick the class of the box you are about to add;
+- drag a rectangle on the photo, or type the four pixel numbers;
+- press **Save and next**. Each saved photo writes a `.txt` beside it in YOLO
+  format, and the page also writes `classes.txt` and a `data.yaml` for the set.
+
+**Check the file: draw the saved boxes back onto the photo** reads the `.txt` from
+disk and draws it, so a wrong label is visible immediately. There are no keyboard
+shortcuts in this version; the buttons are the workflow.
+
+## Threshold trade-off
+
+Shows what the confidence threshold in the sidebar costs: precision, recall and F1
+measured at each threshold, with the threshold in use marked. The curve comes from
+`eval/results/threshold_sweep.json`, produced by `eval/threshold_sweep.py`. If that
+file does not exist, the page says so instead of drawing a curve, and it always
+prints which weights and dataset produced the numbers it shows.
+
+## Model card
+
+One page: what the model is for, what it was trained on, what it measured, how the
+threshold behaves, and what it must not be used for. It is generated from the run
+artifacts each time it opens, and anything never measured is printed as **Not
+measured** rather than left out. The committed copy is `docs/MODEL_CARD.md`.
 
 ## Video (optional)
 
-Choose a video, set the frames per second to sample and the maximum frames, then
-press **Analyse video**. Each analysed frame becomes its own inspection record
-tagged with its frame number, and the worst frame is shown with a summary table.
+Choose a clip, set the frames per second to sample and the maximum frames, then
+press **Analyse video**. The clip produces **one** inspection record, not one per
+frame: the most confident detection of each class across the sampled frames, each
+labelled with its frame number, and the severity of the worst frame. Progress is
+shown and **Stop** cancels; there are limits on file size, clip length and analysed
+frames.
+
+## Desktop application (offline)
+
+A separate window for a laptop with no internet, in `desktop/`. Double-click
+`desktop/Start Road Inspection.bat` on Windows, or run
+`python desktop/run_desktop.py` elsewhere. It uses the same detector and the same
+database, so a session saved there appears in History and Reports here. Full
+instructions, in English and Arabic, are in `desktop/README.md`.
 
 ## History
 

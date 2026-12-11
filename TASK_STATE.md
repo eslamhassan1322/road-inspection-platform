@@ -73,25 +73,52 @@ labelled Egyptian set and writes a comparison table against the RDD result. It
 ran end to end on three labelled synthetic images and produced real numbers; the
 model behind them is the one-epoch smoke checkpoint, so the numbers mean nothing.
 
-## Queue for the next round (approved, not built)
+## Built in the last round (survey mode, threshold view, model card)
 
-4. **Arabic and English UI** with a toggle. UI strings only; the documentation is
-   not machine-translated. *Done and verified in the browser:
-   `app/i18n.py`, a language selector in the sidebar, and an RTL stylesheet. The
-   Arabic view was opened and inspected: navigation, page heading, metric labels,
-   model controls and the dashboard headings all render in Arabic with a
-   right-to-left layout, and switching back to English works. Coverage is
-   deliberately partial - chart axis titles, expander labels, longer body
-   paragraphs and the documentation stay English - and a missing translation
-   falls back to English rather than showing a key.*
-5. **Survey mode.** Upload a folder of photos of one road, get a ranked list by
-   priority. Must reuse `app.inference`, `app.severity` and the priority logic,
-   not re-implement them.
-6. **Threshold trade-off view.** Precision and recall against confidence
-   threshold, read from a real `eval/results/metrics.json` sweep. No invented
-   curve: if no sweep file exists, the page says so.
-7. **Model card page.** Training data, limits, known failure modes and how it was
-   evaluated, specific rather than promotional.
+4. **Arabic and English UI.** Done and verified in the browser: `app/i18n.py`, a
+   language selector in the sidebar, and an RTL stylesheet. Coverage is
+   deliberately partial - chart axis titles, expander labels, longer paragraphs
+   and the documentation stay English - and a missing translation falls back to
+   English rather than showing a key.
+
+5. **Survey mode** (`page_survey` in `app/streamlit_app.py`, storage in
+   `app/database.py`). A survey is one pass along one road: a name, a location and
+   a road type, then several photos analysed in one press. Every photo keeps its
+   own inspection record, report reference and defect-register entry; the survey
+   only groups them. The summary (photos, defects, worst severity, top priority,
+   defects per class, photos per severity, the worst photo) is computed from the
+   stored rows by `database.survey_summary`, so it cannot drift from the records,
+   and the CSV download is built from the same rows that are on screen.
+   Verified in the browser: three photos analysed into survey #1, three
+   inspections linked with positions 1-3, summary computed from them.
+
+6. **Threshold trade-off view** (`app/threshold_page.py`, data from
+   `eval/threshold_sweep.py`). Precision, recall and F1 against the confidence
+   threshold, the threshold in use marked on the chart, every measured point in a
+   table, and a plain statement when the best measured F1 sits at a different
+   threshold. The page prints the weights, dataset and split that produced the
+   curve, and says the sweep has not been run when the file is missing.
+   One defect found and fixed while building it: calling `val()` once per
+   threshold does not measure the threshold, because Ultralytics reports mean
+   precision and recall at the point where F1 peaks. The script now validates once
+   and reads the measured precision-recall curve at each threshold, and the page
+   reports mAP separately because mAP does not depend on the threshold.
+
+7. **Model card** (`app/model_card_page.py`, builder `eval/model_card.py`,
+   committed copy `docs/MODEL_CARD.md`). Generated from the run artifacts -
+   training arguments, dataset report, evaluation metrics, threshold sweep,
+   Egyptian evaluation - so the page and the file cannot disagree. Any section
+   whose source file is missing is written as **Not measured**, which is what the
+   dataset report, the RDD evaluation and the Egyptian transfer sections say in
+   this checkout until those runs exist.
+
+8. **Offline desktop application** (`desktop/`). Delivered as a separate Windows
+   app: webcam, video or a folder of photos, boxes drawn in a local window, saved
+   through the same `app/database.py`. Merged unchanged; its own suite is
+   `pytest desktop/tests`. Not run here: this machine is Linux with no display and
+   no ONNX model, so the window itself was never opened. Its modules import, its
+   tests pass, and its `.pt` path runs through the detector that was fixed for the
+   channel swap.
 
 ## Stage log
 
