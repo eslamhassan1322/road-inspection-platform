@@ -1,0 +1,4 @@
+# Model binaries are training output, not source. See README.md in this folder.
+*.onnx
+*.pt
+*.tflite

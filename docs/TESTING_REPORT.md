@@ -157,3 +157,48 @@ State these honestly if you are asked.
 - **Accessibility with a screen reader.** The alt text, table alternatives,
   contrast choices and keyboard order are implemented and were reviewed, but no
   screen reader pass (NVDA, VoiceOver) was run.
+
+## 5d. Defect found and fixed after delivery: red and blue were swapped
+
+**What was wrong.** `app/inference.py` converted the Pillow image to a numpy array
+with `np.asarray(image.convert("RGB"))` and passed that array to Ultralytics.
+Ultralytics documents that a numpy input is treated as OpenCV-ordered BGR and that
+a Pillow input is converted from RGB. So every photo the app analysed reached the
+model with its red and blue channels swapped. Boxes still appeared, which is why
+nothing looked broken; the confidences and the class scores were wrong.
+
+**How it was found.** Another agent compared the same checkpoint fed a Pillow image
+directly against the app's own output on the same photo and reported different
+confidences with the same boxes.
+
+**The fix.** `DamageDetector.predict` now passes the Pillow image itself to
+`model.predict`, converting the mode to RGB first. Verified here:
+
+| Path | Top four confidences on the same photo |
+| --- | --- |
+| App before the fix (numpy array), 320 px | 0.962, 0.952, 0.948, 0.946 (230 detections) |
+| App after the fix (Pillow image), 320 px | 0.961, 0.950, 0.946, 0.945 (233 detections) |
+| Ultralytics called directly with the same Pillow image, 320 px | 0.961, 0.950, 0.946, 0.945 (233 detections) |
+| App after the fix, 640 px (the interface default) | 0.974, 0.971, 0.968, 0.967 (486 detections) |
+| Ultralytics called directly, same image, 640 px | 0.974, 0.971, 0.968, 0.967 (486 detections) |
+| Old numpy path, 640 px | 0.978, 0.971, 0.968, 0.967 (484 detections) |
+
+The rows that match exactly are the point: the app now produces what the library
+produces, with nothing in between. The 640 px row was also reproduced through the
+browser: a saved inspection in the app's own database holds 486 detections with
+those same top four confidences.
+
+**Honest note on the size of the difference.** On this synthetic test image, which
+is almost greyscale, swapping red and blue barely moves the numbers. The defect is
+real because the library documents the order it expects, and on a colour photo it
+shifts confidences and class scores further than it does here.
+
+**Regression test.** `tests/test_inference_channels.py` records the object the
+detector hands to the model and fails if it is ever a numpy array again, plus a
+test that the pixels arriving at the model are the pixels in the photo. The old
+code fails the first test immediately.
+
+**Second effect.** The desktop application loads `.pt` checkpoints through the same
+`DamageDetector`, so it had the same swap and is fixed by the same change. Its ONNX
+backend was already correct.
+

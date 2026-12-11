@@ -1,0 +1,9 @@
+# Your own demo clips and photos live here; they are data, not source code.
+# The folders themselves are kept so the V and F keys have somewhere to look.
+*
+!.gitignore
+!README.md
+!videos/
+!images/
+!videos/.gitkeep
+!images/.gitkeep

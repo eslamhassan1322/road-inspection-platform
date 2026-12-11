@@ -1,0 +1,15 @@
+# Everything the offline desktop application needs, and nothing else.
+#
+# Deliberately no PyTorch and no Ultralytics: those are the training
+# requirements (see the repository's requirements.txt) and they add roughly 2 GB.
+# The desktop app runs an exported .onnx model through onnxruntime, which is about
+# 12 MB and starts in a second.
+#
+# PyTorch is needed for one step only: turning a trained best.pt into best.onnx
+# (desktop/export_model.py). That step can run on the Kaggle notebook or on any
+# machine with the training requirements installed.
+
+numpy>=1.24
+opencv-python>=4.8
+onnxruntime>=1.18
+pillow>=10.0

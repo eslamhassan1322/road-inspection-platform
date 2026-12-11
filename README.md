@@ -24,10 +24,12 @@ show that message and their buttons stay disabled.
 | `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing. Plus the Kaggle notebook. |
 | `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
 | `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
-| `app/` | The Streamlit application: dashboard, image inspection, camera snapshot, optional live camera, optional video, history, reports, about. |
+| `app/` | The Streamlit application: dashboard, new inspection, survey mode, labelling the Egyptian set, camera snapshot, optional video, history, reports, threshold trade-off, model card, about. |
+| `desktop/` | A separate offline desktop application for Windows: opens the webcam (or a video, or a folder of photos), draws the boxes in a local window, and writes the same records to the same database. See [desktop/README.md](desktop/README.md). |
 | `configs/` | `kaggle.yaml` (real training) and `smoke.yaml` (one-epoch wiring check). |
 | `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
-| `tests/` | 30 unit tests, all passing. |
+| `tests/` | The web application's unit tests, all passing. |
+| `desktop/tests/` | The desktop application's own tests, run separately: `pytest desktop/tests`. |
 | `docs/` | Setup, user guide, academic documentation, testing report. |
 | `TASK_STATE.md` | What is done, what is not, and what is left for you. |
 
@@ -95,14 +97,46 @@ bash scripts/smoke_test.sh
 
 ## Where the weights go
 
+The application looks for weights itself, in this order, and no code change is
+needed for any of them:
+
 ```
-runs/train/road_damage/weights/best.pt     <- the app loads this first
-runs/smoke/smoke_run/weights/best.pt       <- smoke runs land here
-weights/best.pt                            <- or drop a file here
+runs/train/road_damage/weights/best.pt     <- what train/train_yolo.py writes locally
+weights/best.pt                            <- drop a downloaded Kaggle best.pt here
+models/best.pt
+runs/**/weights/best.pt                    <- the newest one from any other run
+runs/smoke/smoke_run/weights/best.pt       <- smoke only: used when nothing else exists
 ```
 
-You can also type any path into **Weights path** in the sidebar. `*.pt` files are
-in `.gitignore`: weights are never committed.
+When the smoke checkpoint is the one loaded, the sidebar says **Smoke-test
+weights** in an orange box, because those detections check the wiring, not the
+model. You can also type any path into **Weights path** in the sidebar. `*.pt`
+files are in `.gitignore`: weights are never committed.
+
+## Desktop application (offline camera)
+
+`desktop/` is a second front end for the same detector, built for a laptop on a
+road with no internet. It opens the webcam in a local window, draws the boxes
+with class and confidence, and saves the session through the same
+`app/database.py`, so a session recorded there appears in the dashboard, the
+history and the reports.
+
+On Windows, double-click **`desktop/Setup (first time).bat`** once (it needs the
+internet that one time), then **`desktop/Start Road Inspection.bat`** every time.
+On macOS or Linux:
+
+```bash
+pip install -r desktop/requirements-desktop.txt
+python desktop/run_desktop.py                    # webcam
+python desktop/run_desktop.py --video road.mp4
+python desktop/run_desktop.py --folder photos/
+```
+
+It needs a model at `desktop/models/best.onnx` (export one with
+`python desktop/export_model.py`) or a `.pt` checkpoint, which it loads through
+the same `app.inference` code as the web application. If neither exists it says
+so in the window rather than showing invented boxes. The full guide, including the
+Arabic quick start, is in [desktop/README.md](desktop/README.md).
 
 ## Design decisions worth knowing
 

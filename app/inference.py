@@ -18,6 +18,8 @@ broken.
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from PIL import Image
 from pathlib import Path
 
 from app.config import DEFAULT_CONF, DEFAULT_IMGSZ, DEFAULT_IOU, REPO_ROOT, SMOKE_WEIGHTS, WEIGHTS_SEARCH_PATHS
@@ -212,11 +214,18 @@ class DamageDetector:
         the interface can move its sliders without reloading the model.
         """
         model = self.load()
-        import numpy as np
 
-        array = np.asarray(image.convert("RGB"))
+        # Pass the Pillow image itself, never a numpy array. Ultralytics treats a
+        # numpy array as OpenCV-ordered BGR and converts a Pillow image from RGB,
+        # so handing it np.asarray(image) silently swapped the red and blue
+        # channels before the model saw the photo: boxes survived, the
+        # confidences and class scores did not. This was a real defect, found by
+        # comparing the app's output against the same weights fed a PIL image.
+        source = image if isinstance(image, Image.Image) else Image.fromarray(image)
+        if source.mode != "RGB":
+            source = source.convert("RGB")
         results = model.predict(
-            source=array,
+            source=source,
             imgsz=self.imgsz,
             conf=self.conf if conf is None else conf,
             iou=self.iou if iou is None else iou,
