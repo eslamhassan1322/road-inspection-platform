@@ -62,7 +62,11 @@ CREATE TABLE IF NOT EXISTS inspections (
     resolved_at      TEXT,
     resolved_by_inspection_id INTEGER,
     survey_id        INTEGER,
-    survey_position  INTEGER
+    survey_position  INTEGER,
+    latitude         REAL,
+    longitude        REAL,
+    gps_source       TEXT,
+    district         TEXT
 );
 
 -- A survey is one pass along one road: several photos, analysed together, with
@@ -135,6 +139,10 @@ _ADDED_COLUMNS = [
     ("resolved_by_inspection_id", "INTEGER"),
     ("survey_id", "INTEGER"),
     ("survey_position", "INTEGER"),
+    ("latitude", "REAL"),
+    ("longitude", "REAL"),
+    ("gps_source", "TEXT"),
+    ("district", "TEXT"),
 ]
 
 
@@ -191,8 +199,8 @@ def save_inspection(
                 imgsz, conf_threshold, iou_threshold, image_width, image_height,
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
-                linked_inspection_id, survey_id, survey_position
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -218,6 +226,10 @@ def save_inspection(
                 record.get("linked_inspection_id"),
                 record.get("survey_id"),
                 record.get("survey_position"),
+                record.get("latitude"),
+                record.get("longitude"),
+                record.get("gps_source"),
+                (record.get("district") or "").strip() or None,
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -780,3 +792,77 @@ def survey_summary(survey_id: int, db_path: Path | str | None = None) -> dict:
         "last_at": totals["last_at"],
         "worst": dict(worst) if worst else None,
     }
+
+
+# ---------------------------------------------------------------------------
+# geography: where the inspections are, and where they are not
+# ---------------------------------------------------------------------------
+
+def geo_points(limit: int = 5000, db_path: Path | str | None = None) -> list[dict]:
+    """Inspections that have a coordinate, newest first.
+
+    Only rows with a real coordinate come back. The caller reports the rest as
+    "no position recorded" rather than the map quietly omitting them.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT id, report_reference, created_at, source_name, location, district,
+                   latitude, longitude, gps_source, detection_count,
+                   severity_level, severity_score, priority_score, road_type
+            FROM inspections
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def geo_summary(db_path: Path | str | None = None) -> dict:
+    """How many inspections have a position, how many do not, and their bounds."""
+    with connect(db_path) as connection:
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 1 ELSE 0 END) AS positioned,
+                   MIN(latitude) AS min_lat, MAX(latitude) AS max_lat,
+                   MIN(longitude) AS min_lon, MAX(longitude) AS max_lon
+            FROM inspections
+            """
+        ).fetchone()
+    positioned = int(row["positioned"] or 0)
+    return {
+        "total": int(row["total"] or 0),
+        "positioned": positioned,
+        "missing": int(row["total"] or 0) - positioned,
+        "min_lat": row["min_lat"],
+        "max_lat": row["max_lat"],
+        "min_lon": row["min_lon"],
+        "max_lon": row["max_lon"],
+    }
+
+
+def district_counts(db_path: Path | str | None = None) -> list[dict]:
+    """Inspections and defects per district, where a district was recorded.
+
+    The district is typed by the inspector, not geocoded: there is no offline
+    boundary file in this project, and inventing one would put a road in the wrong
+    district. Rows without a district are counted under "not given" so the totals
+    still add up.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT COALESCE(NULLIF(TRIM(district), ''), 'not given') AS district,
+                   COUNT(*) AS inspections,
+                   COALESCE(SUM(detection_count), 0) AS defects,
+                   COALESCE(MAX(severity_score), 0) AS worst_severity,
+                   SUM(CASE WHEN latitude IS NOT NULL THEN 1 ELSE 0 END) AS positioned
+            FROM inspections
+            GROUP BY 1
+            ORDER BY defects DESC
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]

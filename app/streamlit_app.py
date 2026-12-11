@@ -45,8 +45,10 @@ from app import (  # noqa: E402
     config,
     database,
     i18n,
+    geo,
     labelling,
     labelling_page,
+    map_page,
     reports,
     severity,
     styles,
@@ -192,6 +194,76 @@ def detections_to_dataframe(detections: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def coordinate_input(key: str, detected: tuple[float, float] | None) -> tuple[float | None, float | None, str | None]:
+    """Let the inspector keep, correct or add a coordinate, and record where it came from.
+
+    A photo that carries GPS fills the fields and the page says so. A photo without
+    GPS leaves them empty, which is a valid state: the inspection is still saved, it
+    just does not appear on the map. Nothing is ever filled in from the location
+    text, because a street name is not a coordinate.
+    """
+    st.markdown("**Coordinates (optional)**")
+    if detected:
+        st.caption(f"GPS found in the photo: {detected[0]:.6f}, {detected[1]:.6f}. Edit it if it is wrong.")
+    else:
+        st.caption("This photo carries no GPS. Leave both fields empty, or type a coordinate you trust.")
+
+    left, right = st.columns(2)
+    latitude_text = left.text_input(
+        "Latitude",
+        value=f"{detected[0]:.6f}" if detected else "",
+        placeholder="e.g. 30.044400",
+        key=f"lat-{key}",
+    )
+    longitude_text = right.text_input(
+        "Longitude",
+        value=f"{detected[1]:.6f}" if detected else "",
+        placeholder="e.g. 31.235700",
+        key=f"lon-{key}",
+    )
+
+    latitude = longitude = None
+    source = None
+    if latitude_text.strip() and longitude_text.strip():
+        try:
+            latitude = float(latitude_text)
+            longitude = float(longitude_text)
+        except ValueError:
+            st.error("Coordinates must be numbers, for example 30.044400 and 31.235700.")
+            return None, None, None
+        if not geo.valid_coordinate(latitude, longitude):
+            st.error("That is not a valid coordinate: latitude must be between -90 and 90, longitude between -180 and 180.")
+            return None, None, None
+        if detected and abs(latitude - detected[0]) < 1e-9 and abs(longitude - detected[1]) < 1e-9:
+            source = "exif"
+        else:
+            source = "manual"
+    elif latitude_text.strip() or longitude_text.strip():
+        st.error("A coordinate needs both latitude and longitude, or neither.")
+        return None, None, None
+    return latitude, longitude, source
+
+
+def district_input(key: str) -> str:
+    """The district an inspection belongs to, typed by the inspector.
+
+    There is no district boundary file in this project, so this is a label a person
+    writes, and the map groups by it without pretending to know boundaries.
+    """
+    previous = sorted({row["district"] for row in database.district_counts() if row["district"] != "not given"})
+    if previous:
+        choice = st.selectbox(
+            "District (optional)",
+            ["Type a new district"] + previous,
+            key=f"district-pick-{key}",
+            help="Used to group inspections per district. Nothing is assigned automatically.",
+        )
+        if choice == "Type a new district":
+            return st.text_input("New district", key=f"district-text-{key}", placeholder="e.g. Maadi").strip()
+        return choice
+    return st.text_input("District (optional)", key=f"district-text-{key}", placeholder="e.g. Maadi").strip()
+
+
 def run_inspection(
     image: Image.Image,
     source_name: str,
@@ -205,6 +277,10 @@ def run_inspection(
     road_type: str = severity.DEFAULT_ROAD_TYPE,
     survey_id: int | None = None,
     survey_position: int | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    gps_source: str | None = None,
+    district: str | None = None,
 ) -> dict:
     """Detect, assess, draw and store one frame. Returns everything to display.
 
@@ -237,6 +313,10 @@ def run_inspection(
         "priority_score": priority_info["priority_score"],
         "survey_id": survey_id,
         "survey_position": survey_position,
+        "latitude": latitude,
+        "longitude": longitude,
+        "gps_source": gps_source,
+        "district": district,
     }
 
     original_bytes = annotated_bytes = None
@@ -695,6 +775,13 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
 
     road_type = road_type_input("inspect")
 
+    coordinate_left, coordinate_right = st.columns(2)
+    with coordinate_left:
+        detected = geo.exif_coordinates(image) if image is not None else None
+        latitude, longitude, gps_source = coordinate_input("inspect", detected)
+    with coordinate_right:
+        district = district_input("inspect")
+
     clicked = st.button(
         tr("Run AI inspection"),
         type="primary",
@@ -705,7 +792,10 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
     if clicked and image is not None:
         with st.spinner("Running the detector..."):
             try:
-                result = run_inspection(image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type)
+                result = run_inspection(
+                    image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
+                    latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
+                )
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")
             except Exception as exc:  # noqa: BLE001 - shown to the user, not swallowed
@@ -831,6 +921,10 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
             if error:
                 failures.append((item.name, error))
                 continue
+            # Each photo carries its own position when its EXIF block has one, so a
+            # survey of a street becomes a line of points along that street rather
+            # than one repeated coordinate.
+            photo_latitude, photo_longitude = (geo.exif_coordinates(image) or (None, None))
             try:
                 result = run_inspection(
                     image,
@@ -843,6 +937,10 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
                     road_type=survey.get("road_type") or severity.DEFAULT_ROAD_TYPE,
                     survey_id=survey_id,
                     survey_position=next_position + offset,
+                    latitude=photo_latitude,
+                    longitude=photo_longitude,
+                    gps_source="exif" if photo_latitude is not None else None,
+                    district=survey.get("district"),
                 )
             except Exception as exc:  # noqa: BLE001 - shown to the user, never swallowed
                 failures.append((item.name, str(exc)))
@@ -999,6 +1097,23 @@ def page_model_card() -> None:
         "<strong>not measured</strong>, so an absent number cannot be mistaken for a good one."
     )
     model_card_page.render()
+
+
+# ---------------------------------------------------------------------------
+# page: map (GPS)
+# ---------------------------------------------------------------------------
+
+def page_map() -> None:
+    """Show every positioned inspection on a map, with density and districts."""
+    page_header(
+        "Map and location",
+        "Where the inspections are: points coloured by severity, a defect density grid, districts and a GeoJSON export.",
+    )
+    notice(
+        "Coordinates come only from the photo's own GPS or from a value typed on the inspection page. An inspection "
+        "with no coordinate is counted here and left off the map; it is never placed by guesswork."
+    )
+    map_page.render()
 
 
 # ---------------------------------------------------------------------------
@@ -1632,7 +1747,8 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
             "Reports",
             "About",
         ]
-        pages.insert(2, "Survey mode")
+        pages.insert(1, "Map and location")
+        pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
         if LABELLING_PAGE_ENABLED:
@@ -1694,6 +1810,8 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Map and location":
+        page_map()
     elif page == "Survey mode":
         page_survey(detector, status, conf, iou)
     elif page == "Camera snapshot":
