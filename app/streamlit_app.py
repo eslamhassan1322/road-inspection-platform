@@ -39,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app import config, database, reports, severity, styles, visualise  # noqa: E402
+from app import camera, config, database, reports, severity, styles, visualise  # noqa: E402
 from app.inference import DamageDetector, ModelUnavailable, class_description  # noqa: E402
 
 st.set_page_config(
@@ -121,7 +121,7 @@ def validate_image(uploaded) -> tuple[Image.Image | None, str | None]:
             "Resize it or take the photo at a lower resolution."
         )
 
-    suffix = Path(uploaded.name).suffix.lower().lstrip(".")
+    suffix = Path(getattr(uploaded, "name", "capture.jpg")).suffix.lower().lstrip(".")
     if suffix not in config.ALLOWED_IMAGE_TYPES:
         allowed = ", ".join(config.ALLOWED_IMAGE_TYPES)
         return None, f"{suffix or 'This file'} is not a supported image type. Supported types: {allowed}."
@@ -869,6 +869,108 @@ def page_about(detector: DamageDetector, status: dict) -> None:
     )
 
 
+
+# ---------------------------------------------------------------------------
+# page: camera snapshot
+# ---------------------------------------------------------------------------
+
+def page_camera(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
+    """Take one photo with the webcam and run the normal inspection path."""
+    page_header("Camera snapshot", "Capture a frame from the camera and inspect it exactly like an uploaded image.")
+
+    if not status["available"]:
+        notice(
+            "<strong>Model inference is unavailable.</strong> "
+            + status["reason"]
+            + " The camera button still works, but nothing is analysed, because a result without a model would be invented."
+        )
+
+    st.markdown(
+        "The browser asks for camera permission the first time. The photo never leaves this machine: it is held in "
+        "memory and passed to the model."
+    )
+
+    shot = st.camera_input("Take a photo of the road surface", disabled=not status["available"])
+    if shot is None:
+        muted("No frame captured yet.")
+        return
+
+    image, error = validate_image(shot)
+    if error:
+        st.error(error)
+        return
+
+    location = st.text_input("Road location (optional)", key="camera_location", placeholder="e.g. Autostrad, Nasr City")
+    keep_image = st.checkbox("Keep this image with the record", value=False, key="camera_keep")
+
+    if st.button("Inspect this frame", type="primary", key="camera_run"):
+        with st.spinner("Running the detector..."):
+            try:
+                result = run_inspection(image, "camera_snapshot.jpg", location, keep_image, detector, conf, iou)
+            except ModelUnavailable as exc:
+                st.error(f"Inference could not run: {exc}")
+                return
+        st.session_state["camera_result"] = result
+
+    if st.session_state.get("camera_result"):
+        st.divider()
+        render_result(st.session_state["camera_result"])
+
+
+# ---------------------------------------------------------------------------
+# page: live camera (optional)
+# ---------------------------------------------------------------------------
+
+def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
+    """Annotate frames from the webcam in a loop. Optional and slower than video."""
+    page_header(
+        "Live camera (optional)",
+        "Annotate frames from the webcam in a loop. Optional, and not video rate: read the note before demonstrating it.",
+    )
+    notice(
+        "<strong>What to expect.</strong> Each frame needs a full pass through the detector and a page update, so this "
+        "runs at roughly one frame per second on a laptop CPU, not at video rate. That is a limit of the design, not a "
+        "fault: a faster loop needs a GPU and a different streaming framework. Live frames are <em>not</em> saved to "
+        "the history, so a long demonstration does not fill the database; use the snapshot page or an upload when you "
+        "want a record."
+    )
+
+    if not status["available"]:
+        notice("<strong>Model inference is unavailable.</strong> " + status["reason"])
+        return
+
+    if not camera.component_available():
+        notice(
+            "The live camera component files are missing from this checkout (app/components/live_camera). "
+            "The rest of the application works; restore that folder to use live mode."
+        )
+        return
+
+    frame = camera.live_frame(st)
+    image = camera.decode_data_url(frame if isinstance(frame, str) else None)
+
+    if image is None:
+        muted("Press **Start camera** in the panel above. The first frame arrives within a second.")
+        return
+
+    detections = detector.predict(image, conf=conf, iou=iou)
+    assessment = severity.assess(detections, image.width, image.height)
+    annotated = visualise.draw_detections(image, detections)
+
+    left, right = st.columns([1.3, 1])
+    with left:
+        st.image(annotated, caption=visualise.describe_image(detections, image.width, image.height), width="stretch")
+    with right:
+        severity_badge(assessment.level, assessment.score)
+        st.markdown(f"**{len(detections)} detection(s)** in this frame.")
+        for reason in assessment.reasons[:3]:
+            st.markdown(f"- {reason}")
+        muted("Live frames are not stored. Use Camera snapshot to keep a record of this frame.")
+
+    st.dataframe(detections_to_dataframe([item.as_dict(image.width, image.height) for item in detections]),
+                 hide_index=True, width="stretch")
+
+
 # ---------------------------------------------------------------------------
 # sidebar and main
 # ---------------------------------------------------------------------------
@@ -880,7 +982,16 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         muted("Final-year project demo")
         page = st.radio(
             "Navigate",
-            ["Dashboard", "New inspection", "Video (optional)", "History", "Reports", "About"],
+            [
+                "Dashboard",
+                "New inspection",
+                "Camera snapshot",
+                "Live camera (optional)",
+                "Video (optional)",
+                "History",
+                "Reports",
+                "About",
+            ],
             label_visibility="collapsed",
         )
 
@@ -924,6 +1035,10 @@ def main() -> None:
         page_dashboard(detector, status)
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
+    elif page == "Camera snapshot":
+        page_camera(detector, status, conf, iou)
+    elif page == "Live camera (optional)":
+        page_live(detector, status, conf, iou)
     elif page == "Video (optional)":
         page_video(detector, status, conf, iou)
     elif page == "History":

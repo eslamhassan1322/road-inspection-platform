@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<!--
+  A minimal camera component for the optional live mode.
+
+  Why a hand-written component instead of a library: the whole job is "open the
+  camera, send one JPEG frame at a time to Python, show a preview". Writing it
+  here keeps the dependency list short and means the file can be read and
+  understood in a viva.
+
+  It talks to Streamlit with the plain postMessage protocol, so there is no
+  build step and no external script to download.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Live camera</title>
+  <style>
+    body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; color: #1b1f24; }
+    #preview { width: 100%; max-width: 420px; border-radius: 10px; border: 1px solid #d7dee7; background: #0f1115; }
+    .row { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+    button {
+      font: inherit; padding: .45rem .9rem; border-radius: 8px; cursor: pointer;
+      border: 1px solid #1f4e79; background: #1f4e79; color: #fff;
+    }
+    button.secondary { background: #fff; color: #1f4e79; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .status { font-size: .85rem; color: #4a5361; }
+    .error { font-size: .85rem; color: #8c1d18; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <button id="start">Start camera</button>
+    <button id="stop" class="secondary" disabled>Stop</button>
+    <span class="status" id="status">Camera is off.</span>
+  </div>
+  <video id="preview" autoplay playsinline muted></video>
+  <div class="error" id="error" role="alert"></div>
+
+<script>
+  // --- Streamlit's message protocol, written out rather than imported -------
+  const Streamlit = {
+    send(type, data) {
+      window.parent.postMessage({ isStreamlit: true, type, ...data }, "*");
+    },
+    setComponentValue(value) {
+      this.send("streamlit:setComponentValue", { value, dataType: "json" });
+    },
+    setFrameHeight(height) {
+      this.send("streamlit:setFrameHeight", { height: height || document.body.scrollHeight });
+    },
+    ready() {
+      this.send("streamlit:componentReady", { apiVersion: 1 });
+    },
+  };
+
+  let stream = null;
+  let timer = null;
+  const video = document.getElementById("preview");
+  const startButton = document.getElementById("start");
+  const stopButton = document.getElementById("stop");
+  const status = document.getElementById("status");
+  const errorBox = document.getElementById("error");
+
+  const canvas = document.createElement("canvas");
+
+  function captureFrame() {
+    if (!video.videoWidth) return;
+    // Downscale before sending: a full-resolution frame is a megabyte of
+    // base64 for every rerun, and the model does not need it.
+    const width = 480;
+    const scale = width / video.videoWidth;
+    canvas.width = width;
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    Streamlit.setComponentValue(canvas.toDataURL("image/jpeg", 0.7));
+  }
+
+  async function start() {
+    errorBox.textContent = "";
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    } catch (err) {
+      errorBox.textContent = "The camera could not be opened: " + err.message;
+      status.textContent = "Camera is off.";
+      return;
+    }
+    video.srcObject = stream;
+    startButton.disabled = true;
+    stopButton.disabled = false;
+    status.textContent = "Camera is on. Frames are sent about once a second.";
+    // 1000 ms between frames: the annotation step needs a rerun per frame, and
+    // asking for more than that only queues work the machine cannot keep up with.
+    timer = setInterval(captureFrame, 1000);
+  }
+
+  function stop() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    stream = null;
+    video.srcObject = null;
+    startButton.disabled = false;
+    stopButton.disabled = true;
+    status.textContent = "Camera is off.";
+  }
+
+  startButton.addEventListener("click", start);
+  stopButton.addEventListener("click", stop);
+  window.addEventListener("beforeunload", stop);
+
+  Streamlit.ready();
+  Streamlit.setFrameHeight(360);
+</script>
+</body>
+</html>

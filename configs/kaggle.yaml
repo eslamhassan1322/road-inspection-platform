@@ -1,0 +1,37 @@
+# Training settings for a free Kaggle GPU (one 16 GB Tesla T4, about 30 GPU
+# hours a week). Copy this file, do not edit it in place, if you want to try
+# different values: the original stays a record of what produced your result.
+#
+# A value set to null means "do not pass this to Ultralytics, use its own
+# default". That keeps the file honest about what you actually chose.
+
+# Starting point. yolov8s is the smallest model that still detects small cracks
+# well; yolov8n trains faster but loses accuracy on thin damage, and yolov8m
+# needs roughly twice the time per epoch.
+model: yolov8s.pt
+
+# Dataset written by data/build_dataset.py
+data: data/yolo/data.yaml
+
+epochs: 60
+imgsz: 640            # Ultralytics default; a good balance for cracks and potholes
+batch: 16             # fits comfortably in 16 GB at 640 px
+patience: 15          # stop early if validation mAP has not improved for 15 epochs
+optimizer: auto       # lets Ultralytics pick AdamW with a matching learning rate
+seed: 0               # fixed, so a re-run is comparable
+device: null          # null = use the GPU if there is one, CPU otherwise
+workers: 4            # Kaggle gives 4 vCPU; more workers than cores only thrashes
+project: runs/train   # the run folder is created inside this
+name: road_damage     # final path: runs/train/road_damage
+exist_ok: true        # re-running overwrites the same folder instead of creating road_damage2
+pretrained: true
+val: true
+plots: true           # writes the loss curves, PR curve and confusion matrix for the report
+save: true
+verbose: true
+
+# Augmentation kept close to the Ultralytics defaults. Road damage has a
+# consistent orientation (a longitudinal crack is longitudinal), so heavy
+# rotation or vertical flipping would teach the model something false. Left at
+# defaults here and explained in docs/ACADEMIC.md rather than tuned, because
+# this project is not a hyperparameter study.

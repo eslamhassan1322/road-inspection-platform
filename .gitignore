@@ -1,0 +1,42 @@
+# --- data -----------------------------------------------------------------
+# The raw download is 13 GB and the converted dataset is nearly as large.
+# Neither belongs in git: they are reproducible from the pipeline.
+data/raw/
+data/yolo/
+data/app/
+*.db
+*.sqlite
+
+# --- model weights --------------------------------------------------------
+# A checkpoint is tens of megabytes and is the output of a training run, not
+# source code. Only the code that produces it is versioned.
+*.pt
+*.pth
+*.onnx
+*.engine
+runs/
+
+# --- results and exports --------------------------------------------------
+eval/results/
+*.pdf
+!docs/**/*.pdf
+inspection-records.*
+
+# --- python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.pytest_cache/
+*.egg-info/
+
+# --- editor and OS --------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- secrets --------------------------------------------------------------
+.streamlit/secrets.toml
+.env

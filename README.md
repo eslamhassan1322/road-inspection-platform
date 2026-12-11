@@ -1,0 +1,175 @@
+# Smart Road Inspection Platform
+
+Road damage detection for a final-year Computer Science project: a YOLO model
+fine-tuned on RDD2022, wrapped in a Streamlit application that inspects an image,
+a camera snapshot or a video, scores the damage it finds, stores the record and
+prints a report.
+
+**Read this first: there was no existing project to preserve.** This repository
+was created from scratch on 11 December 2026. Every file in it was written for
+this project. Nothing was inherited, so nothing was "kept" from earlier work.
+
+**Read this second: the trained weights are not here, and they cannot be.** A
+YOLO checkpoint is the output of a GPU training run. Training was not run in the
+environment that built this repository (no GPU), and no metric, log line or
+result anywhere in this repository was invented. The application runs with the
+weights absent: every inference path either uses real weights you supply or says
+plainly that inference is unavailable. Until you train, the inspection pages
+show that message and their buttons stay disabled.
+
+## What is in the box
+
+| Folder | What it does |
+| --- | --- |
+| `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing. Plus the Kaggle notebook. |
+| `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
+| `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
+| `app/` | The Streamlit application: dashboard, image inspection, camera snapshot, optional live camera, optional video, history, reports, about. |
+| `configs/` | `kaggle.yaml` (real training) and `smoke.yaml` (one-epoch wiring check). |
+| `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
+| `tests/` | 30 unit tests, all passing. |
+| `docs/` | Setup, user guide, academic documentation, testing report. |
+| `TASK_STATE.md` | What is done, what is not, and what is left for you. |
+
+## Install
+
+Python 3.10 or newer.
+
+```bash
+git clone https://github.com/eslamhassan1322/road-inspection-platform.git
+cd road-inspection-platform
+python -m venv .venv
+# Windows: .venv\Scripts\activate      Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+`requirements.txt` installs the CPU build of PyTorch, which is enough for the
+application and the smoke test. For training on a GPU, install the CUDA build
+first, following the selector at <https://pytorch.org/get-started/locally/>,
+then run `pip install -r requirements.txt`.
+
+## Run each stage
+
+**1. Dataset.** Download RDD2022 from Kaggle. You need a copy that still has the
+original `.xml` annotations, not one already converted to YOLO. Then:
+
+```bash
+python data/build_dataset.py --raw-dir data/raw/RDD2022 --out-dir data/yolo
+```
+
+That prints what it found, converts the boxes, splits each country into
+train/val/test with a fixed seed, and writes `data/yolo/data.yaml`,
+`class_distribution.json` and `dataset_report.md`. It also works as a Kaggle
+notebook: `data/rdd2022_to_yolo.ipynb`.
+
+**2. Train** (needs a GPU; a free Kaggle T4 is enough):
+
+```bash
+python train/train_yolo.py --config configs/kaggle.yaml
+```
+
+Weights land in `runs/train/road_damage/weights/best.pt`. The application looks
+there first, then in `runs/smoke/smoke_run/weights/` and `weights/best.pt`, so a
+finished run needs no configuration.
+
+**3. Evaluate:**
+
+```bash
+python eval/evaluate.py --weights runs/train/road_damage/weights/best.pt \
+    --data data/yolo/data.yaml --split test --out-dir eval/results
+```
+
+Writes `metrics.json`, `metrics_table.md` and the figures.
+
+**4. Application:**
+
+```bash
+streamlit run app/streamlit_app.py
+```
+
+**Prove the wiring without a GPU or the real dataset** (about two minutes):
+
+```bash
+bash scripts/smoke_test.sh
+```
+
+## Where the weights go
+
+```
+runs/train/road_damage/weights/best.pt     <- the app loads this first
+runs/smoke/smoke_run/weights/best.pt       <- smoke runs land here
+weights/best.pt                            <- or drop a file here
+```
+
+You can also type any path into **Weights path** in the sidebar. `*.pt` files are
+in `.gitignore`: weights are never committed.
+
+## Design decisions worth knowing
+
+**Four classes, not five.** RDD2022 annotates D00, D10, D20 and D40. Some
+Kaggle copies are already converted to YOLO with an extra `other corruption`
+class, and those are the most downloaded ones. This project keeps the four
+classes the specification names, and the pipeline drops and counts anything
+else it meets (D01, D11, D43, Repair...) rather than silently mixing it in. If
+you use a pre-converted copy, filter the fifth class out; the cleaner route,
+which this pipeline takes, is a copy that still has the XML files.
+
+**Split inside each country.** A global shuffle can leave a country with two
+validation images. Splitting per country guarantees every country appears in
+train, validation and test, which is what makes a per-country discussion
+possible.
+
+**Three splits.** Validation drives early stopping and is used repeatedly, so it
+is slightly optimistic. Test is touched once, for the number that goes in the
+report.
+
+**The severity score is a rule, not a model.** RDD2022 has no severity labels,
+so no classifier can be trained on it. `app/severity.py` combines damage
+category, box area relative to the frame, confidence and defect count into a
+0-100 score with two documented floor rules, and every constant is named. It is
+an AI-assisted preliminary indicator, never a certified engineering assessment.
+
+**Images are not stored by default.** The project plan says uploaded images are
+not retained. The application keeps them in memory, and stores a compressed copy
+only when you tick **Keep this image with the record**. The detection records,
+categories, confidences, severity and location text are always stored in SQLite
+so the history and dashboard survive a restart.
+
+**No fabricated numbers anywhere.** Empty database shows zeros. Missing weights
+show an explanation. `make_synthetic.py` exists to test the code, and its data
+must never be used to report accuracy.
+
+## Troubleshooting
+
+**"Model inference is unavailable"** - there is no `best.pt` where the app looks.
+Train first, or put a checkpoint at `weights/best.pt`. Check the path shown in
+the sidebar and on the About page.
+
+**`ModuleNotFoundError: ultralytics`** - the requirements were not installed in
+the active environment. Activate the virtual environment and run
+`pip install -r requirements.txt`.
+
+**Training stops with "Dataset file not found"** - `data/yolo/data.yaml` does
+not exist yet. Run the data stage first; the error prints the exact command.
+
+**The data stage finds 0 images** - the folder layout is different from what the
+script expects. Point `--raw-dir` at the folder that directly contains the
+country folders (for example `.../RDD2022/RDD2022`).
+
+**Training is killed on Kaggle for memory** - lower `batch` in your copy of the
+config (16 -> 8), or use `yolov8n.pt` instead of `yolov8s.pt`.
+
+**The dashboard is empty after restarting** - the database lives at
+`data/app/inspections.db`. If you deleted that file, the history is gone; it is
+excluded from git on purpose.
+
+**Live camera page says the component is missing** - `app/components/live_camera/`
+must exist. Live mode is optional; every other page works without it.
+
+**Camera permission denied** - the browser needs HTTPS or `localhost`. Opening
+the app by IP address over plain HTTP blocks the camera.
+
+## Licence
+
+Code: MIT. The dataset and the Ultralytics package have their own licences, and
+`LICENSE.md` explains both. Read it before you publish anything built on this.

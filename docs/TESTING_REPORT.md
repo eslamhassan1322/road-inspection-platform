@@ -1,0 +1,106 @@
+# Testing report
+
+What was actually executed, in what environment, and what it proved. Anything
+not listed here was not tested, and is named at the end.
+
+Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
+Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
+reportlab 3.6.8, opencv 5.1.0.
+
+## 1. Unit tests - 30 passed
+
+```
+python -m pytest tests -q
+30 passed, 1 warning in 0.97s
+```
+
+| File | What it pins down |
+| --- | --- |
+| `tests/test_conversion.py` | Centre/size arithmetic against hand-computed values; edge clipping; degenerate boxes dropped and counted; unknown classes reported; alias labels normalised. |
+| `tests/test_split.py` | Every country in every split; same seed reproduces the split; different seed changes it; no image lost or duplicated; a country too small to split keeps its images in training. |
+| `tests/test_severity.py` | No detections is Low with a reason; a confident pothole cannot be Low; a larger area scores higher; the level is always one of the three documented names. |
+| `tests/test_database.py` | Save and read back; history survives a new connection (a restart); images stored only when supplied; filters and severity ordering; case-insensitive location grouping; summary counts come from rows; deleting removes detections. |
+| `tests/test_reports.py` | CSV header and one row per detection; records with no detections still exported; JSON round trip; PDF is a real PDF, with and without an image. |
+| `tests/test_inference.py` | Missing weights report unavailable with a reason; prediction raises instead of returning an invented result. |
+
+## 2. Data pipeline on a synthetic dataset
+
+```
+python data/make_synthetic.py --out-dir /tmp/rdd_synthetic --images-per-country 6
+python data/build_dataset.py --raw-dir /tmp/rdd_synthetic/RDD2022 --out-dir /tmp/rdd_yolo --val-fraction 0.2 --test-fraction 0.2
+```
+
+Result: 21 images across 3 countries, 39 boxes, 0 problems found; split 9 train /
+6 val / 6 test with all three countries in every part; `data.yaml` written with
+`nc: 4` and the four class codes; a label line verified by hand
+(`3 0.417187 0.589583 0.140625 0.095833` for a D40 box).
+
+This proves the conversion, the split and the manifest. It says nothing about
+model quality: the images are drawings of rectangles.
+
+## 3. Training path
+
+```
+python train/train_yolo.py --config configs/smoke.yaml --data /tmp/rdd_yolo/data.yaml --smoke
+```
+
+Completed one epoch on CPU at 320 px in under two minutes, wrote
+`runs/smoke/smoke_run/weights/best.pt`, `last.pt`, `results.csv` and the training
+plots, and pointed `runs/latest_run.json` at the run. The metrics printed by that
+run are meaningless and are deliberately not quoted anywhere in this repository.
+
+## 4. Evaluation path
+
+```
+python eval/evaluate.py --weights runs/smoke/smoke_run/weights/best.pt --data /tmp/rdd_yolo/data.yaml --split val --imgsz 320 --device cpu --out-dir /tmp/eval_out
+```
+
+Wrote `metrics.json`, `metrics_table.md`, `confusion_matrix.png`,
+`confusion_matrix_normalized.png`, `BoxPR_curve.png`, `BoxF1_curve.png`,
+`BoxP_curve.png` and `BoxR_curve.png`, and printed the overall and per-class
+tables. The per-class table lists only the classes present in the evaluated
+split, which is correct behaviour and worth knowing when reading your own run.
+
+## 5. Application, driven in a real browser
+
+The application was started with `streamlit run app/streamlit_app.py` and driven
+with a headless Chromium. Screenshots were inspected, not just captured.
+
+| Check | Result |
+| --- | --- |
+| App starts and serves | HTTP 200, no traceback in the log |
+| Dashboard with an empty database | Renders, shows zeros and an explanation instead of fake data |
+| Invalid file (text renamed `.jpg`) | Rejected with "This file could not be read as an image..." and no analysis attempted |
+| Valid image, real weights (smoke checkpoint) | Detections produced by the model, annotated image drawn, severity badge with reasons, record saved, reference number shown |
+| History | Record listed with reference, location, severity and defect count; detail view opens |
+| Dashboard after records exist | Figures and charts populated from the database |
+| Reports | CSV, JSON and single-record PDF buttons present and generating files |
+| About | Model status, commands, limitations, accessibility statement |
+| Camera snapshot | Captured a frame from a synthetic browser camera, ran detection, saved the record |
+
+Two visual defects were found by inspecting the screenshots and fixed:
+
+1. Primary button labels were invisible: a CSS rule set text colour on every
+   Streamlit element, which made white-on-dark labels dark-on-dark. The rule now
+   sets only the font.
+2. A stray icon name rendered as text over the sidebar, because Streamlit's icon
+   font could not load. The built-in toolbar is now hidden.
+
+## 6. What was NOT verified
+
+State these honestly if you are asked.
+
+- **Real training and real accuracy.** No GPU here, so no fine-tuning on RDD2022
+  and therefore no accuracy figure. Everything about model quality comes from
+  your Kaggle run.
+- **Live camera with a physical camera.** The page renders, the component loads,
+  and the "Start camera" button is wired to `getUserMedia`, but the frame loop
+  was not exercised with a real device. Record the real frame rate yourself; do
+  not quote a number for it.
+- **Video analysis with a real road video.** The sampling code is unit-reachable
+  and the page renders, but no real video was analysed here.
+- **Windows and macOS.** Everything ran on Linux. The code avoids
+  platform-specific paths, but the application was not started on Windows.
+- **Accessibility with a screen reader.** The alt text, table alternatives,
+  contrast choices and keyboard order are implemented and were reviewed, but no
+  screen reader pass (NVDA, VoiceOver) was run.

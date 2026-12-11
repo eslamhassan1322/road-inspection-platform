@@ -1,0 +1,283 @@
+# Academic documentation
+
+The eighteen sections the specification asks for. Where a number depends on a
+training run that has not happened yet, the text says *[your result]* instead of
+containing a plausible-looking figure. Nothing here is invented.
+
+---
+
+## 1. Introduction
+
+This project builds an AI-assisted road inspection platform. A deep learning
+object detector, fine-tuned on a public road damage dataset, finds four kinds of
+surface defect in photographs; the application around it scores the result,
+stores it, and produces a report. The purpose is to move part of routine road
+condition surveying from a purely manual process to a repeatable, searchable one.
+
+## 2. Problem Statement
+
+Road defects are found late. Inspection is manual, expensive, and usually
+reactive: a defect is repaired after it has been reported or after it has caused
+damage. Records, when they exist, are photographs in a folder with no structure,
+so the same stretch of road can be reported repeatedly without anyone noticing
+the pattern. There is no cheap way to answer "which of the roads I surveyed this
+month are worst?"
+
+## 3. Project Motivation
+
+Road safety in Egypt is a live public concern, and the El Warraq Ring Road
+incident of 25 November 2026 is a recent and serious example of why road safety
+and preventive infrastructure monitoring matter. It is used here only as
+motivation for the wider problem. The investigation attributed that incident to
+a traffic collision and its consequences; **this project does not claim that road
+damage caused it, and it does not claim to predict accidents.** What it offers
+is one component of the wider problem: cheaper, more systematic identification
+of surface damage so that maintenance can be prioritised earlier.
+
+## 4. Proposed Solution
+
+A web application in which an inspector submits a road image (or a camera frame,
+or a video), a YOLO detector locates and classifies damage, a transparent rule
+converts the detections into a Low/Medium/High severity indicator, and the record
+is stored in a local database with its location text. A dashboard aggregates the
+records; a history view supports searching, filtering and prioritisation; a
+report module exports CSV, JSON and PDF.
+
+## 5. Project Objectives
+
+1. Convert RDD2022 into a reproducible YOLO training set with a documented split.
+2. Fine-tune one pretrained YOLO detector to recognise D00, D10, D20 and D40.
+3. Evaluate it with precision, recall, F1, mAP@0.5 and mAP@0.5:0.95, overall and
+   per class, with a confusion matrix and precision-recall curve.
+4. Implement a documented, non-opaque severity indicator.
+5. Deliver an application that stores inspections, survives a restart, and
+   exports reports.
+6. Meet the accessibility points named in the project plan (WCAG 2.2 AA).
+
+## 6. Literature Review
+
+Object detection moved from region proposals to single-stage regression with
+YOLO (Redmon et al., 2016), which trades a little accuracy for real-time speed by
+predicting boxes and classes in one pass. The YOLO family has been revised
+repeatedly since; this project uses the Ultralytics YOLOv8 implementation
+(Jocher et al., 2023), whose training and validation pipeline is well documented
+and runs on a single consumer GPU.
+
+Road damage detection has its own benchmark lineage. The Crowdsensing-based Road
+Damage Detection Challenge produced RDD2020 and RDD2022, multi-country datasets
+with Pascal VOC annotations (Arya et al., 2022), and the challenge results show
+that fine-tuning a pretrained detector reaches usable accuracy on this task
+without a large custom architecture. That finding is why this project fine-tunes
+rather than trains from scratch.
+
+The annotation format descends from Pascal VOC (Everingham et al., 2010), which
+stores absolute pixel corners in XML; YOLO stores normalised centres and sizes in
+text files. The conversion between the two is the first engineering task here.
+
+On the interface side, the accessibility requirements follow the Web Content
+Accessibility Guidelines 2.2 (W3C, 2023), specifically the success criteria on
+non-text content, use of colour, contrast and keyboard operability.
+
+## 7. Dataset Description
+
+RDD2022 contains road images from six countries (Japan, India, the Czech
+Republic, Norway, the United States and China), annotated with bounding boxes for
+four damage categories:
+
+| Code | Meaning |
+| --- | --- |
+| D00 | Longitudinal crack |
+| D10 | Transverse crack |
+| D20 | Alligator crack |
+| D40 | Pothole |
+
+The download is roughly 13 GB. It is **not** included in this repository: the
+dataset has its own licence and is downloaded separately (see `LICENSE.md`).
+
+Two practical facts that shaped the implementation:
+
+* The most downloaded RDD2022 copy on Kaggle is already converted to YOLO and
+  carries an extra `other corruption` class. This project keeps the four classes
+  the specification names, so it needs a copy that still has the XML annotations,
+  or the fifth class filtered out of a converted copy.
+* The official test folders for the challenge contain images without
+  annotations, so a held-out test split has to be carved out of the annotated
+  images. This project does that inside each country.
+
+## 8. System Architecture
+
+Ten responsibilities, ten places:
+
+| Responsibility | Module |
+| --- | --- |
+| Data management | `data/verify_rdd2022.py` |
+| Data preprocessing | `data/convert_voc_to_yolo.py`, `data/split_dataset.py`, `data/build_dataset.py` |
+| Model training | `train/train_yolo.py`, `configs/*.yaml` |
+| Model evaluation | `eval/evaluate.py` |
+| AI inference | `app/inference.py`, `app/video.py` |
+| Severity assessment | `app/severity.py` |
+| Database management | `app/database.py` |
+| Backend | `app/config.py`, `app/camera.py` |
+| Frontend | `app/streamlit_app.py`, `app/styles.py`, `app/visualise.py` |
+| Reporting | `app/reports.py` |
+
+Data flows one way: raw XML to YOLO labels to a trained checkpoint to detections
+to a severity indicator to a database row to a report. No stage re-derives a
+number that a later stage needs from a different source.
+
+## 9. Data Preprocessing
+
+1. **Verification.** Every image is paired with its XML, every XML is parsed,
+   every class name is checked against the four allowed codes, every box is
+   checked for a positive width and height, and every image is opened to confirm
+   it is readable. Problems are counted and printed, not hidden.
+2. **Conversion.** Pixel corners become normalised centre/size, clipped to the
+   frame. Degenerate boxes are dropped and counted; unknown class names are
+   reported rather than silently discarded. An image with no boxes gets an empty
+   label file, which YOLO treats as a background example.
+3. **Splitting.** Each country is shuffled with a fixed seed and divided into
+   train, validation and test. Splitting inside each country keeps every country
+   in all three sets, which a global shuffle cannot guarantee.
+4. **Manifest.** `data.yaml`, `class_distribution.json` and `dataset_report.md`
+   are written, so the dataset can be described in the report without manual
+   counting.
+
+## 10. Model Selection
+
+One model, not a comparison. YOLOv8 was chosen because it is the current
+Ultralytics release with maintained training code, mature export paths and
+documentation, and because the fine-tuned small variants fit a free Kaggle T4.
+The starting point is `yolov8s.pt`: small enough to train 60 epochs inside the
+weekly Kaggle quota, large enough to keep thin cracks detectable. `yolov8n` is
+used only for the smoke test, where speed matters and accuracy does not.
+
+No hyperparameter search was performed. That is a deliberate scope decision: the
+project is a platform, not a tuning study, and a documented default
+configuration is easier to defend than a table of trials.
+
+## 11. Model Training
+
+- Transfer learning from COCO-pretrained weights, which is standard for a dataset
+  of this size.
+- 640 px images, batch 16, up to 60 epochs, early stopping after 15 epochs
+  without improvement, seed 0, AdamW chosen automatically by Ultralytics.
+- Augmentation left close to the defaults: heavy rotation or vertical flipping
+  would teach the model that a longitudinal crack is sometimes transverse.
+- The run folder holds `weights/best.pt`, `weights/last.pt`, `results.csv`
+  (one row of metrics per epoch), `args.yaml` and the training plots.
+- **Training was not run in the environment that built this repository** (no
+  GPU). Your run produces the numbers; the repository contains no training
+  result of its own.
+
+## 12. Model Evaluation
+
+Measured on the held-out test split, overall and per class:
+
+| Metric | What it means |
+| --- | --- |
+| Precision | of the boxes reported, the share that were real. Low precision means false alarms. |
+| Recall | of the real defects, the share that were found. Low recall means missed damage, the expensive error here. |
+| F1 | harmonic mean of the two, useful because the two trade against each other. |
+| mAP@0.5 | mean average precision at 50% box overlap. The headline number in the RDD2022 challenge papers. |
+| mAP@0.5:0.95 | the same averaged over ten overlap thresholds from 0.5 to 0.95. Stricter, rewards tight boxes. |
+
+`eval/evaluate.py` also copies the confusion matrix and the precision-recall
+curve from the validation run, and writes `metrics_table.md` for direct pasting.
+
+**Overall result:** *[your result]* - run the evaluation and paste the table.
+**Per-class result:** *[your result]* - from the same table.
+
+Do not fill these in from memory, from a tutorial, or from another paper. A
+number that cannot be reproduced from a run of this code does not belong in the
+report.
+
+## 13. Web Application Implementation
+
+Eight pages: Dashboard, New inspection, Camera snapshot, Live camera (optional),
+Video (optional), History, Reports, About.
+
+- The dashboard is SQL aggregates over the inspection table. An empty database
+  shows zeros, never example data.
+- The inspection path validates the file (type, size, readability, minimum
+  dimensions), runs the detector, draws the boxes, scores the severity, and
+  stores the record in one transaction.
+- Images are held in memory. A compressed copy is stored only on explicit
+  opt-in, which is what lets a report contain its pictures without abandoning the
+  "no permanent image storage" aim by default.
+- History supports severity, category and text filters, two orderings, opening a
+  record and deleting it behind a confirmation.
+- Reports are generated from stored records only, so a report cannot disagree
+  with the dashboard.
+
+## 14. Results and Discussion
+
+What has been demonstrated:
+
+- The data pipeline converts and splits a synthetic RDD2022-shaped dataset
+  correctly, with unit tests over hand-computed conversions.
+- The training and evaluation code executes end to end on a CPU with a tiny model
+  and a tiny dataset. This proves the wiring, **not** the model: the numbers from
+  that run are meaningless and are not reported as results.
+- The application runs, stores records, survives a restart, and produces CSV,
+  JSON and PDF reports from those records.
+- The camera snapshot path was exercised end to end in a browser with a synthetic
+  camera device.
+
+What has not been demonstrated and must be measured by you:
+
+- Real detection accuracy on RDD2022 (*[your result]*).
+- Behaviour on Egyptian road imagery, which RDD2022 does not represent well; the
+  dataset is dominated by Japanese roads.
+- The live camera frame rate on real hardware.
+
+## 15. Limitations
+
+1. **No severity labels exist** in RDD2022, so the severity indicator is a
+   documented rule, not a learned model. It ranks; it does not measure.
+2. **Domain gap.** A model fine-tuned on RDD2022 will not transfer perfectly to
+   Egyptian roads. Lighting, camera angle, surface material and defect
+   appearance all differ.
+3. **Single image, single view.** No depth, no scale reference, no 3D geometry:
+   box area is a proxy for damage size, not a measurement in square metres.
+4. **Free-text locations.** Grouping relies on the inspector typing the same
+   place name the same way. No coordinates are stored, and nothing is geocoded.
+5. **Live mode is not video rate.** One page rerun per frame limits it to about
+   one frame per second on a CPU.
+6. **Video analysis is outside the approved objectives** and exists as an
+   optional page.
+7. **Not a substitute for professional assessment.** The platform supports
+   preventive maintenance; it does not replace engineering judgement.
+
+## 16. Future Work
+
+- A severity model trained on real severity labels, if a labelled dataset is
+  ever available.
+- GPS capture on a phone, so records carry coordinates and can be shown on a map.
+- A proper streaming pipeline (WebRTC) for live inspection at video rate.
+- Export of inspection records to a shared server so several inspectors can work
+  on one dataset.
+- Fine-tuning on a small Egyptian road dataset to measure and reduce the domain
+  gap.
+
+## 17. Conclusion
+
+The project delivers a working, documented platform: a reproducible dataset
+pipeline, a fine-tuning and evaluation path, a severity rule that can be read and
+challenged, and an application that stores, searches and reports inspections. Its
+accuracy on real data is for the evaluation run to establish, and the
+documentation is explicit about which parts are demonstrated and which are not.
+
+## 18. References
+
+- Arya, D., Maeda, H., Ghosh, S. K., Toshniwal, D., Sekimoto, Y. (2022). *RDD2022: A multi-national image dataset for automatic road damage detection.* arXiv:2209.08538. <https://arxiv.org/abs/2209.08538>
+- Everingham, M., Van Gool, L., Williams, C. K. I., Winn, J., Zisserman, A. (2010). *The PASCAL Visual Object Classes (VOC) Challenge.* International Journal of Computer Vision, 88(2), 303-338.
+- Jocher, G., Chaurasia, A., Qiu, J. (2023). *Ultralytics YOLOv8.* <https://github.com/ultralytics/ultralytics> (documentation: <https://docs.ultralytics.com>).
+- Redmon, J., Divvala, S., Girshick, R., Farhadi, A. (2016). *You Only Look Once: Unified, Real-Time Object Detection.* CVPR 2016. arXiv:1506.02640.
+- W3C (2023). *Web Content Accessibility Guidelines (WCAG) 2.2.* <https://www.w3.org/TR/WCAG22/>
+- SQLite documentation: <https://www.sqlite.org/docs.html>
+- Streamlit documentation: <https://docs.streamlit.io>
+
+Reference format and page numbers should be checked against your university's
+style guide before submission. The two dataset references are the ones an
+examiner is most likely to check, and both are freely available at the links
+above.

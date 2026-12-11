@@ -7,13 +7,17 @@ What is measured, and why each one is here:
 * recall     of the real damage, how much the model found. Low recall means
              damage is missed, which is the expensive mistake in road
              inspection, so this number matters more than accuracy alone.
+* F1         the harmonic mean of the two. It is reported because precision and
+             recall trade against each other: raising the confidence threshold
+             lifts precision and drops recall, and F1 is the single number that
+             shows whether the trade was worth it.
 * mAP@0.5    mean average precision at one overlap threshold. The headline
              number used in the RDD2022 challenge papers, so it is the one that
              can be compared with published work.
 * mAP@0.5:0.95  the same averaged over ten overlap thresholds. Stricter: it
              rewards boxes that fit tightly, not just boxes that overlap.
 
-All four are reported overall and per class, because a model that is good at
+All of them are reported overall and per class, because a model that is good at
 potholes and bad at alligator cracks has a different problem from one that is
 uniformly mediocre, and the per-class table is what shows it.
 
@@ -22,8 +26,8 @@ Outputs, all in --out-dir:
     metrics.json            every number, machine readable
     metrics_table.md        a markdown table to paste into the report
     confusion_matrix.png    drawn by Ultralytics
-    confusion_matrix.csv    the same matrix as numbers
-    predictions/            the per-image prediction JSON, if --save-json is set
+    PR_curve.png            precision-recall curve, drawn by Ultralytics
+    predictions/            annotated sample detections, when --save-predictions is set
 
 Run it with the weights the training run produced:
 
@@ -34,8 +38,8 @@ Run it with the weights the training run produced:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,33 +47,40 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from data.rdd_classes import CLASS_CODES, describe  # noqa: E402
+from data.rdd_classes import describe  # noqa: E402
 
 
-def _class_codes_for(names) -> list[str]:
-    """Class names in the order the dataset YAML defines them.
+def _class_names_in_order(names) -> list[str]:
+    """Class names in the order the model defines them.
 
-    The dataset YAML is the authority on class order, not our constants: if
-    someone trained on a reordered dataset, the per-class table must follow the
-    model, not the file in this repository.
+    The model is the authority on class order, not our constants: if someone
+    trained on a reordered dataset, the per-class table must follow the model.
     """
     if isinstance(names, dict):
-        return [names[index] for index in sorted(names)]
-    return list(names)
+        return [str(names[index]) for index in sorted(names)]
+    return [str(item) for item in names]
+
+
+def _f1(precision: float | None, recall: float | None) -> float | None:
+    """Harmonic mean, or None when it is undefined."""
+    if precision is None or recall is None:
+        return None
+    if precision + recall == 0:
+        return 0.0
+    return 2 * precision * recall / (precision + recall)
 
 
 def evaluate(weights: Path, data: Path, split: str, imgsz: int, conf: float, iou: float,
-             device: str | None, out_dir: Path, save_json: bool) -> dict:
+             device: str | None, out_dir: Path, save_predictions: bool) -> dict:
     """Run validation and return the metrics as a plain dictionary."""
     from ultralytics import YOLO
 
     model = YOLO(str(weights))
-    class_names = _class_codes_for(model.names)
-    codes = _class_codes_for(class_names) if False else class_names  # keep names as given
+    codes = _class_names_in_order(model.names)
 
     # Ultralytics does the heavy lifting. We ask it for plots (confusion matrix,
-    # PR curve) so the report has figures, and for the raw arrays so we can
-    # build our own per-class table.
+    # precision-recall curve) and for the raw arrays, so the per-class table is
+    # built from its numbers rather than guessed.
     results = model.val(
         data=str(data),
         split=split,
@@ -78,7 +89,7 @@ def evaluate(weights: Path, data: Path, split: str, imgsz: int, conf: float, iou
         iou=iou,
         device=device,
         plots=True,
-        save_json=save_json,
+        save=save_predictions,
         project=str(out_dir),
         name="val",
         exist_ok=True,
@@ -86,29 +97,35 @@ def evaluate(weights: Path, data: Path, split: str, imgsz: int, conf: float, iou
     )
 
     box = results.box
-    # ap_class_index holds the class ids that actually appeared in the data;
-    # the per-class arrays are aligned with it, not with range(nc).
-    ap_class_index = [int(i) for i in getattr(box, "ap_class_index", [])]
-    per_class_ap = getattr(box, "maps", None)  # mAP@0.5:0.95 per class
-    all_ap = getattr(box, "all_ap", None)      # (classes x 10 IoU thresholds)
-    precision = getattr(box, "p", None)
-    recall = getattr(box, "r", None)
+    # ap_class_index holds the class ids that appeared in the data; the
+    # per-class arrays are aligned with it, not with range(number of classes).
+    ap_class_index = [int(index) for index in getattr(box, "ap_class_index", [])]
+    per_class_ap = getattr(box, "maps", None)      # mAP@0.5:0.95 per class
+    all_ap = getattr(box, "all_ap", None)          # one column per IoU threshold
+    precisions = getattr(box, "p", None)
+    recalls = getattr(box, "r", None)
 
     per_class = []
     for position, class_id in enumerate(ap_class_index):
         code = codes[class_id] if class_id < len(codes) else str(class_id)
-        entry = {
-            "class_id": class_id,
-            "class": code,
-            "description": describe(code),
-            "precision": float(precision[position]) if precision is not None else None,
-            "recall": float(recall[position]) if recall is not None else None,
-            "map50": float(all_ap[position][0]) if all_ap is not None else None,
-            "map50_95": float(per_class_ap[position]) if per_class_ap is not None else None,
-        }
-        per_class.append(entry)
+        precision = float(precisions[position]) if precisions is not None else None
+        recall = float(recalls[position]) if recalls is not None else None
+        per_class.append(
+            {
+                "class_id": class_id,
+                "class": code,
+                "description": describe(code),
+                "precision": precision,
+                "recall": recall,
+                "f1": _f1(precision, recall),
+                "map50": float(all_ap[position][0]) if all_ap is not None else None,
+                "map50_95": float(per_class_ap[position]) if per_class_ap is not None else None,
+            }
+        )
 
-    metrics = {
+    overall_precision = float(box.mp)
+    overall_recall = float(box.mr)
+    return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "weights": str(weights),
         "data": str(data),
@@ -117,47 +134,38 @@ def evaluate(weights: Path, data: Path, split: str, imgsz: int, conf: float, iou
         "conf_threshold": conf,
         "iou_threshold": iou,
         "overall": {
-            "precision": float(box.mp),
-            "recall": float(box.mr),
+            "precision": overall_precision,
+            "recall": overall_recall,
+            "f1": _f1(overall_precision, overall_recall),
             "map50": float(box.map50),
             "map50_95": float(box.map),
         },
         "per_class": per_class,
     }
-    return metrics
 
 
-def save_confusion_matrix(results_dir: Path, out_dir: Path) -> None:
-    """Copy the confusion matrix out of the run folder as numbers too.
+def copy_figures(run_dir: Path, out_dir: Path) -> list[str]:
+    """Copy the figures Ultralytics drew into the output folder.
 
-    Ultralytics draws a PNG. A PNG cannot be checked or quoted, so the matrix is
-    also written as CSV: rows are the true class, columns the predicted class,
-    with a background row and column.
+    The validation run writes them into its own folder; copying them next to the
+    metrics file means one folder holds everything a report needs.
     """
-    source = None
-    for candidate in sorted(results_dir.glob("confusion_matrix*.png")):
-        source = candidate
-        break
-    if source is not None:
-        target = out_dir / "confusion_matrix.png"
-        target.write_bytes(source.read_bytes())
-
-
-def confusion_csv(matrix, codes, out_path: Path) -> None:
-    """Write a raw confusion matrix array to CSV with readable headers."""
-    labels = list(codes) + ["background"]
-    with out_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["true\\predicted"] + labels)
-        for row_index, row in enumerate(matrix):
-            label = labels[row_index] if row_index < len(labels) else f"class_{row_index}"
-            writer.writerow([label] + [int(value) for value in row])
+    copied = []
+    for pattern in ("confusion_matrix.png", "confusion_matrix_normalized.png",
+                    "BoxPR_curve.png", "BoxF1_curve.png", "BoxP_curve.png", "BoxR_curve.png",
+                    "PR_curve.png", "F1_curve.png"):
+        for source in sorted(run_dir.glob(pattern)):
+            target = out_dir / source.name
+            shutil.copy2(source, target)
+            copied.append(source.name)
+            break
+    return copied
 
 
 def to_markdown(metrics: dict) -> str:
     """Build the markdown table the student pastes into the report.
 
-    The caption says which run produced the numbers, because a table with no
+    The caption states which run produced the numbers, because a table with no
     provenance is the easiest thing in a report to get wrong.
     """
     overall = metrics["overall"]
@@ -174,20 +182,21 @@ def to_markdown(metrics: dict) -> str:
         "",
         "| Metric | Value |",
         "| --- | --- |",
-        f"| Precision | {overall['precision']:.4f} |",
-        f"| Recall | {overall['recall']:.4f} |",
-        f"| mAP@0.5 | {overall['map50']:.4f} |",
-        f"| mAP@0.5:0.95 | {overall['map50_95']:.4f} |",
+        f"| Precision | {_fmt(overall['precision'])} |",
+        f"| Recall | {_fmt(overall['recall'])} |",
+        f"| F1-score | {_fmt(overall['f1'])} |",
+        f"| mAP@0.5 | {_fmt(overall['map50'])} |",
+        f"| mAP@0.5:0.95 | {_fmt(overall['map50_95'])} |",
         "",
         "## Per class",
         "",
-        "| Class | Description | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Class | Description | Precision | Recall | F1 | mAP@0.5 | mAP@0.5:0.95 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for entry in metrics["per_class"]:
         lines.append(
             f"| {entry['class']} | {entry['description']} | "
-            f"{_fmt(entry['precision'])} | {_fmt(entry['recall'])} | "
+            f"{_fmt(entry['precision'])} | {_fmt(entry['recall'])} | {_fmt(entry['f1'])} | "
             f"{_fmt(entry['map50'])} | {_fmt(entry['map50_95'])} |"
         )
     lines.append("")
@@ -199,7 +208,7 @@ def _fmt(value) -> str:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Evaluate trained weights on the validation split.")
+    parser = argparse.ArgumentParser(description="Evaluate trained weights on a split of the dataset.")
     parser.add_argument("--weights", required=True, help="Path to best.pt")
     parser.add_argument("--data", default="data/yolo/data.yaml", help="Dataset YAML")
     parser.add_argument("--split", default="val", help="Which split to evaluate (val or test)")
@@ -208,7 +217,7 @@ def main(argv=None) -> int:
     parser.add_argument("--iou", type=float, default=0.6, help="NMS IoU threshold")
     parser.add_argument("--device", default=None, help="cpu, 0, ... (default: let Ultralytics choose)")
     parser.add_argument("--out-dir", default="eval/results", help="Where to write metrics and figures")
-    parser.add_argument("--save-json", action="store_true", help="Also save per-image predictions as COCO JSON")
+    parser.add_argument("--save-predictions", action="store_true", help="Also save annotated sample detections")
     args = parser.parse_args(argv)
 
     weights = Path(args.weights)
@@ -228,20 +237,19 @@ def main(argv=None) -> int:
         out_dir = REPO_ROOT / out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    metrics = evaluate(weights, data, args.split, args.imgsz, args.conf, args.iou, args.device, out_dir, args.save_json)
+    metrics = evaluate(weights, data, args.split, args.imgsz, args.conf, args.iou, args.device, out_dir, args.save_predictions)
 
     (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     (out_dir / "metrics_table.md").write_text(to_markdown(metrics), encoding="utf-8")
     print(to_markdown(metrics))
 
-    # The confusion matrix object is only available after val() has run, so we
-    # rebuild the numbers from the saved run folder rather than recomputing.
-    run_dir = out_dir / "val"
-    save_confusion_matrix(run_dir, out_dir)
-    print(f"\nMetrics written to {out_dir / 'metrics.json'}")
+    figures = copy_figures(out_dir / "val", out_dir)
+    print(f"Metrics written to {out_dir / 'metrics.json'}")
     print(f"Markdown table written to {out_dir / 'metrics_table.md'}")
-    if (out_dir / "confusion_matrix.png").is_file():
-        print(f"Confusion matrix written to {out_dir / 'confusion_matrix.png'}")
+    if figures:
+        print("Figures written: " + ", ".join(figures))
+    else:
+        print("No figures were produced by the validation run.")
     return 0
 
 

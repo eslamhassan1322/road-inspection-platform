@@ -1,0 +1,27 @@
+# A deliberately tiny configuration, for proving the wiring works.
+#
+# It trains for one epoch on a handful of images at a small image size. The
+# result is not a usable detector and its metrics mean nothing. Its only job is
+# to show that the dataset, the paths, the model download and the run folder all
+# line up before you spend GPU hours.
+#
+#   python data/make_synthetic.py --out-dir /tmp/rdd_synthetic
+#   python data/build_dataset.py --raw-dir /tmp/rdd_synthetic/RDD2022 --out-dir /tmp/rdd_yolo
+#   python train/train_yolo.py --config configs/smoke.yaml --data /tmp/rdd_yolo/data.yaml --smoke
+
+model: yolov8n.pt
+data: data/yolo/data.yaml
+epochs: 1
+imgsz: 320
+batch: 2
+patience: 0
+workers: 0
+device: cpu
+project: runs/smoke
+name: smoke_run
+exist_ok: true
+pretrained: true
+val: true
+plots: true
+save: true
+verbose: true

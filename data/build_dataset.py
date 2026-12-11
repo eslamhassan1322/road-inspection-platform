@@ -49,7 +49,7 @@ def safe_stem(record) -> str:
     return f"{country}_{record['image'].stem}"
 
 
-def write_data_yaml(out_dir: Path, split_relative=True) -> Path:
+def write_data_yaml(out_dir: Path) -> Path:
     """Write the file Ultralytics reads to find the images and class names.
 
     ``path`` is the dataset root, ``train`` and ``val`` are folders relative to
@@ -64,6 +64,7 @@ def write_data_yaml(out_dir: Path, split_relative=True) -> Path:
         f"path: {out_dir.resolve()}",
         "train: images/train",
         "val: images/val",
+        "test: images/test",
         f"nc: {len(CLASS_CODES)}",
         "names:",
     ]
@@ -79,7 +80,7 @@ def write_data_yaml(out_dir: Path, split_relative=True) -> Path:
     return yaml_path
 
 
-def build(raw_dir: Path, out_dir: Path, val_fraction: float, seed: int, image_check: bool) -> dict:
+def build(raw_dir: Path, out_dir: Path, val_fraction: float, test_fraction: float, seed: int, image_check: bool) -> dict:
     """Run all four steps and return the report data as a dict."""
     raw_dir, out_dir = Path(raw_dir), Path(out_dir)
 
@@ -107,8 +108,11 @@ def build(raw_dir: Path, out_dir: Path, val_fraction: float, seed: int, image_ch
         usable_records.append(record)
 
     # -- step 2: split ------------------------------------------------------
-    print(f"\n[2/4] Splitting {len(usable_records)} usable images (seed={seed}, val={val_fraction}) ...")
-    split = split_by_country(usable_records, val_fraction=val_fraction, seed=seed)
+    print(
+        f"\n[2/4] Splitting {len(usable_records)} usable images "
+        f"(seed={seed}, val={val_fraction}, test={test_fraction}) ..."
+    )
+    split = split_by_country(usable_records, val_fraction=val_fraction, test_fraction=test_fraction, seed=seed)
     split_summary = summarise_split(split)
     for part, counts in split_summary.items():
         print(f"  {part}: {sum(counts.values())} images {counts}")
@@ -123,9 +127,9 @@ def build(raw_dir: Path, out_dir: Path, val_fraction: float, seed: int, image_ch
         if folder.exists():
             shutil.rmtree(folder)
 
-    class_counts = {"train": Counter(), "val": Counter()}
+    class_counts = {"train": Counter(), "val": Counter(), "test": Counter()}
     box_stats = {"written": 0, "dropped": 0, "unknown": 0}
-    images_without_boxes = {"train": 0, "val": 0}
+    images_without_boxes = {"train": 0, "val": 0, "test": 0}
 
     for part, part_records in split.items():
         for record in part_records:
@@ -162,9 +166,10 @@ def build(raw_dir: Path, out_dir: Path, val_fraction: float, seed: int, image_ch
         "out_dir": str(out_dir.resolve()),
         "seed": seed,
         "val_fraction": val_fraction,
+        "test_fraction": test_fraction,
         "images": {part: len(items) for part, items in split.items()},
         "images_per_country": split_summary,
-        "boxes_per_class": {part: class_table(part) for part in ("train", "val")},
+        "boxes_per_class": {part: class_table(part) for part in ("train", "val", "test")},
         "images_without_boxes": images_without_boxes,
         "box_conversion": box_stats,
         "verification": {
@@ -194,7 +199,10 @@ def render_markdown(data: dict) -> str:
     lines = ["# Dataset report", ""]
     lines.append(f"Source: `{data['raw_dir']}`  ")
     lines.append(f"Converted to: `{data['out_dir']}`  ")
-    lines.append(f"Split seed: {data['seed']}, validation fraction: {data['val_fraction']}")
+    lines.append(
+        f"Split seed: {data['seed']}, validation fraction: {data['val_fraction']}, "
+        f"test fraction: {data['test_fraction']}"
+    )
     lines.append("")
     lines.append("## Images per split")
     lines.append("")
@@ -206,22 +214,24 @@ def render_markdown(data: dict) -> str:
     lines.append("## Images per country")
     lines.append("")
     countries = sorted({c for counts in data["images_per_country"].values() for c in counts})
-    lines.append("| Country | Train | Val |")
-    lines.append("| --- | --- | --- |")
+    lines.append("| Country | Train | Val | Test |")
+    lines.append("| --- | --- | --- | --- |")
     for country in countries:
         train = data["images_per_country"].get("train", {}).get(country, 0)
         val = data["images_per_country"].get("val", {}).get(country, 0)
-        lines.append(f"| {country} | {train} | {val} |")
+        test = data["images_per_country"].get("test", {}).get(country, 0)
+        lines.append(f"| {country} | {train} | {val} | {test} |")
     lines.append("")
     lines.append("## Boxes per class")
     lines.append("")
-    lines.append("| Class | Description | Train boxes | Val boxes |")
-    lines.append("| --- | --- | --- | --- |")
+    lines.append("| Class | Description | Train boxes | Val boxes | Test boxes |")
+    lines.append("| --- | --- | --- | --- | --- |")
     for code in CLASS_CODES:
         lines.append(
             f"| {code} | {describe(code)} | "
             f"{data['boxes_per_class']['train'].get(code, 0)} | "
-            f"{data['boxes_per_class']['val'].get(code, 0)} |"
+            f"{data['boxes_per_class']['val'].get(code, 0)} | "
+            f"{data['boxes_per_class']['test'].get(code, 0)} |"
         )
     lines.append("")
     lines.append("## Conversion notes")
@@ -232,7 +242,8 @@ def render_markdown(data: dict) -> str:
     lines.append(f"- Boxes dropped for an unknown class name: {stats['unknown']}")
     lines.append(
         f"- Images kept with no boxes (used as background examples): "
-        f"train {data['images_without_boxes']['train']}, val {data['images_without_boxes']['val']}"
+        f"train {data['images_without_boxes']['train']}, val {data['images_without_boxes']['val']}, "
+        f"test {data['images_without_boxes']['test']}"
     )
     issues = data["verification"]["issue_counts"]
     if issues:
@@ -249,12 +260,20 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Convert RDD2022 (Pascal VOC) into a YOLO dataset.")
     parser.add_argument("--raw-dir", required=True, help="Folder holding the RDD2022 country folders")
     parser.add_argument("--out-dir", default="data/yolo", help="Where to write the YOLO dataset (default: data/yolo)")
-    parser.add_argument("--val-fraction", type=float, default=0.2, help="Share of each country used for validation")
+    parser.add_argument("--val-fraction", type=float, default=0.15, help="Share of each country used for validation")
+    parser.add_argument("--test-fraction", type=float, default=0.15, help="Share of each country held back for the final test")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for the split")
     parser.add_argument("--no-image-check", action="store_true", help="Skip opening every image while verifying")
     args = parser.parse_args(argv)
 
-    build(Path(args.raw_dir), Path(args.out_dir), args.val_fraction, args.seed, not args.no_image_check)
+    build(
+        Path(args.raw_dir),
+        Path(args.out_dir),
+        args.val_fraction,
+        args.test_fraction,
+        args.seed,
+        not args.no_image_check,
+    )
     return 0
 
 

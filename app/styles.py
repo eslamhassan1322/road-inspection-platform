@@ -35,9 +35,11 @@ SEVERITY_STYLES = {
 CSS = f"""
 <style>
   /* Typography: one family, a comfortable reading size, generous line height. */
-  html, body, [class*="st-"] {{
+  /* Typography only. Colour is left to the theme: forcing a colour on every
+     Streamlit element also recolours the text inside filled buttons, which made
+     their labels dark-on-dark and invisible. */
+  html, body {{
       font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
-      color: {TEXT};
   }}
   .block-container {{ padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1200px; }}
 
@@ -99,6 +101,10 @@ CSS = f"""
   /* Sidebar: a slightly cooler background so it reads as navigation. */
   section[data-testid="stSidebar"] {{ background: {PRIMARY_LIGHT}; }}
   section[data-testid="stSidebar"] .stRadio label {{ font-size: .95rem; }}
+
+  /* Hide Streamlit's own toolbar: its icons come from a web font, and when that
+     font is blocked the icon names appear as stray text over the interface. */
+  [data-testid="stToolbar"], [data-testid="stDecoration"], footer {{ display: none !important; }}
 
   /* Tighten the gap above download buttons so they sit with their table. */
   div[data-testid="stDownloadButton"] {{ margin-top: .2rem; }}

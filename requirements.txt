@@ -1,0 +1,20 @@
+# Python 3.10 or newer.
+#
+# PyTorch: the line below installs the CPU build, which is enough for the app
+# and for the smoke test. For training on a GPU, install the CUDA build first
+# (see the README) and then install the rest; do not let pip choose for you.
+torch>=2.2
+torchvision>=0.17
+
+ultralytics>=8.3        # YOLO training, validation and inference
+opencv-python>=4.8      # video decoding for the optional video page
+numpy>=1.24
+pandas>=2.0
+pillow>=10.0
+pyyaml>=6.0
+matplotlib>=3.7         # Ultralytics plots the training curves with it
+streamlit>=1.36         # the web application
+reportlab>=3.6          # PDF reports
+
+# Development only, not needed to run the application:
+# pytest>=8.0
