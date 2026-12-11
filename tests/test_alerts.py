@@ -89,3 +89,17 @@ def test_a_medium_record_is_not_suggested():
         [], db_path=db,
     )
     assert database.alert_candidates(db_path=db) == []
+
+
+def test_candidates_with_a_named_place_come_before_unplaced_ones():
+    db = Path(tempfile.mkdtemp()) / "alerts3.db"
+    database.init_db(db)
+    for location, score in (("", 90.0), ("Ring Road", 70.0)):
+        database.save_inspection(
+            {"source_type": "image", "source_name": "c.jpg", "location": location,
+             "severity_level": "High", "severity_score": score},
+            [], db_path=db,
+        )
+    candidates = database.alert_candidates(db_path=db)
+    assert candidates[0]["location"] == "Ring Road"  # named place first, despite lower score
+    assert candidates[-1]["location"] in (None, "")

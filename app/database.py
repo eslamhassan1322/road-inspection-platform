@@ -1607,7 +1607,10 @@ def alert_candidates(db_path: Path | str | None = None) -> list[dict]:
                   WHERE a.location_key = COALESCE(i.location_key, '')
                     AND a.status <> 'Resolved'
               )
-            ORDER BY i.severity_score DESC, i.id DESC
+            -- Records with a named place come first: an alert whose place reads
+            -- "unrecorded" is not actionable, so it should not be the default
+            -- suggestion even when its severity score is highest.
+            ORDER BY (COALESCE(i.location_key, '') = '') ASC, i.severity_score DESC, i.id DESC
             LIMIT 50
             """
         ).fetchall()
