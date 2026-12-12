@@ -184,6 +184,9 @@ class DesktopApp:
             frame_line += f"   [boxes reused, analysing 1/{self.detect_every}]"
         lines = [
             ("MODEL", f"{self.model.display_name()}  [{self.detector.backend}, {self.detector.size_note}]"),
+            # The file name alone does not say whether it is the trained model, so the
+            # fingerprint check gets its own line, on every frame.
+            ("CHECK", self.model.check_line),
             ("SOURCE", self.source.describe() if self.source else self.config.source),
             ("FPS", f"{self._fps():5.1f} shown   inference {self._latency():4.0f} ms   cap {cap_text}"),
             ("FRAME", frame_line),
@@ -205,6 +208,7 @@ class DesktopApp:
             lines=lines,
             counts=recorder.classes if recorder is not None else "",
             alert=self.model.tag if self.model.is_smoke else None,
+            warning=self.model.tag if not self.model.is_smoke and not self.model.trained else None,
             message=message,
             keys=KEY_HINTS,
             paused=paused,

@@ -40,7 +40,8 @@ class HudState:
 
     lines: list[tuple[str, str]] = field(default_factory=list)
     counts: str = ""
-    alert: str | None = None
+    alert: str | None = None      # red banner: a placeholder is running
+    warning: str | None = None    # orange banner: a real file, but not the trained model
     message: str | None = None
     keys: str = ""
     paused: bool = False
@@ -127,6 +128,26 @@ def draw_detections(canvas: np.ndarray, detections, scale: float, box_scale: flo
         )
 
 
+def _banner(canvas: np.ndarray, text: str, scale: float, top: int, banner_height: int, colour, text_colour) -> None:
+    """One full-width strip of words, outlined in the colour that sets its severity."""
+    import cv2
+
+    height, width = canvas.shape[:2]
+    _plate(canvas, 0, top, width, top + banner_height, strength=0.82)
+    cv2.rectangle(canvas, (0, top), (width, top + banner_height), colour, max(2, int(2 * scale)))
+    text_scale = scale * 0.66
+    (text_w, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, text_scale, 2)
+    _text(
+        canvas,
+        text,
+        max(10, (width - text_w) // 2),
+        top + banner_height - int(round(12 * scale)),
+        text_scale,
+        text_colour,
+        max(1, int(scale * 1.6)),
+    )
+
+
 def draw_frame(frame: np.ndarray, detections, hud: HudState, show_help: bool = False, box_scale: float = 1.0) -> np.ndarray:
     """Return a new frame with boxes, status panel and key hints drawn on it."""
     import cv2
@@ -159,7 +180,9 @@ def draw_frame(frame: np.ndarray, detections, hud: HudState, show_help: bool = F
     y = pad * 2 + int(round(6 * scale))
     for label, value in rows:
         colour = WHITE
-        if label == "MODEL" and hud.alert:
+        if label == "MODEL" and (hud.alert or hud.warning):
+            colour = (120, 160, 255)
+        if label == "CHECK" and (hud.alert or hud.warning):
             colour = (120, 160, 255)
         _text(canvas, label, pad * 2, y, font_scale, MUTED)
         _text(canvas, value, pad * 2 + label_width, y, font_scale, colour)
@@ -167,15 +190,20 @@ def draw_frame(frame: np.ndarray, detections, hud: HudState, show_help: bool = F
     if hud.paused:
         _text(canvas, "PAUSED  (P to resume)", pad * 2, y, font_scale, WARN)
 
-    # -- alert banner, above the key hints -------------------------------
+    # -- banners above the key hints -------------------------------------
+    # Two levels, so a real file that is simply not the trained model is not
+    # dressed up as a placeholder, and a placeholder is never dressed up as a
+    # model: orange says "this is not the trained weights", red says "this is a
+    # wiring check, not a model".
+    banner_height = int(round(38 * scale))
+    bottom = height - int(round(44 * scale))
+    if hud.warning:
+        top = bottom - banner_height
+        _banner(canvas, hud.warning, scale, top, banner_height, WARN, (150, 200, 255))
+        bottom = top
     if hud.alert:
-        banner_height = int(round(38 * scale))
-        top = height - banner_height - int(round(44 * scale))
-        _plate(canvas, 0, top, width, top + banner_height, strength=0.82)
-        cv2.rectangle(canvas, (0, top), (width, top + banner_height), ALERT, max(2, int(2 * scale)))
-        text_scale = scale * 0.66
-        (text_w, _), _ = cv2.getTextSize(hud.alert, cv2.FONT_HERSHEY_SIMPLEX, text_scale, 2)
-        _text(canvas, hud.alert, max(10, (width - text_w) // 2), top + banner_height - int(round(12 * scale)), text_scale, (150, 200, 255), max(1, int(scale * 1.6)))
+        top = bottom - banner_height
+        _banner(canvas, hud.alert, scale, top, banner_height, ALERT, (150, 200, 255))
 
     # -- key hints along the bottom --------------------------------------
     if hud.keys:

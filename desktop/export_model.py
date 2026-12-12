@@ -22,8 +22,11 @@ cost in accuracy on thin cracks. 640 is the size the project trained at.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +36,37 @@ for path in (str(REPO_ROOT), str(DESKTOP_DIR)):
         sys.path.insert(0, path)
 
 MODEL_DIR = DESKTOP_DIR / "models"
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(source: Path, onnx_path: Path, imgsz: int, verified: bool | None) -> Path:
+    """Record which checkpoint an export came from, beside the .onnx file.
+
+    The desktop application reads this and can then say whether the ONNX file is
+    really the trained model instead of trusting its name. Without a record an
+    export is reported on screen as unverified, which is the honest answer.
+    """
+    data = {
+        "source": str(source),
+        "source_sha256": sha256_of(source),
+        "source_bytes": source.stat().st_size,
+        "imgsz": int(imgsz),
+        "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "exported_by": "desktop/export_model.py",
+        "onnx_sha256": sha256_of(onnx_path),
+        "onnx_bytes": onnx_path.stat().st_size,
+        "verified_against_pytorch": verified,
+    }
+    sidecar = onnx_path.with_name(onnx_path.name + ".json")
+    sidecar.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return sidecar
 
 
 def find_verify_image(explicit: str | None) -> Path | None:
@@ -182,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
         out_path = out_path.with_suffix(".onnx")
     shutil.move(str(exported), str(out_path))
     print(f"Written: {out_path}  ({out_path.stat().st_size / 1e6:.1f} MB)")
+    sidecar = write_manifest(weights, out_path, args.imgsz, None)
+    print(f"Export record: {sidecar} (says which checkpoint this file came from)")
 
     if args.skip_verify:
         print("Verification skipped on request (--skip-verify).")
@@ -189,10 +225,14 @@ def main(argv: list[str] | None = None) -> int:
 
     image = find_verify_image(args.verify_image)
     ok = verify(weights, out_path, image, args.imgsz, args.conf, args.iou)
+    write_manifest(weights, out_path, args.imgsz, ok)
     if not ok:
         print("\nThe export did not verify. Keep using the .pt checkpoint and check the log above.")
         return 1
-    print("\nNext: put this file in desktop/models/ (done) and start the app. It loads *.onnx first.")
+    print(
+        "\nNext: start the app. It prefers weights/best.pt and uses this export where PyTorch is not "
+        "installed; the export record lets it prove the file is the trained model."
+    )
     return 0
 
 

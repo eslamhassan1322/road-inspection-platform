@@ -41,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--camera", type=int, default=0, help="camera index (default: 0)")
     parser.add_argument("--video", default=None, help="path to a video file")
     parser.add_argument("--folder", default=None, help="path to a folder of photos")
-    parser.add_argument("--model", default=None, help="model file; default is desktop/models/*.onnx, then the project's weights")
+    parser.add_argument("--model", default=None, help="model file to use; default is weights/best.pt (the trained checkpoint), then an ONNX export")
     parser.add_argument("--imgsz", type=int, default=640, help="inference size for a .pt model (an ONNX file keeps its export size)")
     parser.add_argument("--conf", type=float, default=0.25, help="confidence threshold (default: 0.25)")
     parser.add_argument("--iou", type=float, default=0.45, help="NMS IoU threshold (default: 0.45)")
@@ -139,11 +139,17 @@ def main(argv: list[str] | None = None) -> int:
 
     print("Road Damage Detection - offline desktop application")
     print(f"  model     : {model_choice.display_name()}")
+    print(f"  check     : {model_choice.check_line}")
     print(f"  backend   : {detector.backend} ({detector.size_note})")
     print(f"  classes   : {', '.join(detector.names[key] for key in sorted(detector.names)) or 'unknown'}")
     if model_choice.is_smoke:
         print("  WARNING   : this is a SMOKE checkpoint, not a trained model. Its detections are a")
-        print("              wiring check, not a result. Export the real best.pt when training ends.")
+        print("              wiring check, not a result. Point the app at weights/best.pt.")
+    elif not model_choice.trained:
+        print("  WARNING   : this file is not the trained model this project ships (weights/best.pt).")
+        print("              Its detections are real, but they are not the evaluated model's.")
+    if model_choice.note:
+        print(f"  note      : {model_choice.note}")
     print(f"  database  : {config.resolved_db_path()}" if config.save_enabled else "  database  : not used (--no-save)")
     print()
 

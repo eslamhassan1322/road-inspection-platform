@@ -75,10 +75,17 @@ if "%ROAD%"=="2" set "ARGS=%ARGS% --road-type arterial"
 if "%ROAD%"=="3" set "ARGS=%ARGS% --road-type highway"
 
 if exist "models\best.onnx" goto :start
-if not exist "models\smoke.onnx" goto :start
+if not exist "models\smoke.onnx" goto :nofallback
 echo.
 echo   NOTE: only a SMOKE checkpoint is installed. The window will say so in red.
 echo         That model proves the pipeline works; it is not the trained model.
+goto :start
+
+:nofallback
+echo.
+echo   NOTE: no ONNX export in models\ , so the app will run weights\best.pt directly.
+echo         That needs PyTorch and Ultralytics installed. To run without them, export once:
+echo             python desktop\export_model.py weights\best.pt
 
 :start
 echo.

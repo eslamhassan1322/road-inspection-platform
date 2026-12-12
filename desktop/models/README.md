@@ -1,15 +1,22 @@
-# Put the exported model here
+# Exported models live here
 
-`best.onnx` is what the desktop application loads. Make it from the trained
-checkpoint:
+The trained checkpoint the application runs by default is `weights/best.pt` at the
+top of the repository. This folder is for the ONNX export of it, which the
+application uses when PyTorch is not installed in the Python that runs the app
+(that is the Windows setup: `onnxruntime` is 12 MB, PyTorch is about 2 GB).
+
+Make the export from the trained checkpoint:
 
 ```bash
 python desktop/export_model.py weights/best.pt
 ```
 
-The script exports the model and then checks it: it runs the `.pt` and the `.onnx`
-on the same real photo and prints how many boxes agree. If they disagree it says
-`MISMATCH - do not ship this export` and you should not use the file.
+The script writes `best.onnx` here, plus `best.onnx.json` recording which
+checkpoint the export came from and its sha256. The application reads that record:
+an export it can trace back to `weights/best.pt` is shown as the trained model, an
+export with no record is shown as `NOT THE TRAINED MODEL`. Then it checks the
+export by running the `.pt` and the `.onnx` on the same real photo and printing how
+many boxes agree. If they disagree it says `MISMATCH - do not ship this export`.
 
 Model files are **not committed**: they are 12 MB binaries, and a model is the
 output of a training run rather than source code.

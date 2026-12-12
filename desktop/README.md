@@ -2,8 +2,8 @@
 
 A window on the laptop that opens the webcam, finds road damage in the live
 picture, and draws the boxes with the class name and the confidence. No browser,
-no server, no internet connection: the model file sits in `desktop/models/` and
-everything runs on the machine.
+no server, no internet connection: the model is the trained checkpoint at
+`weights/best.pt` (or an ONNX export of it) and everything runs on the machine.
 
 It is the same detector and the same database as the web application. A session
 saved here appears in the dashboard, the history, the reports and the open-defect
@@ -20,9 +20,10 @@ register, because it writes through `app/database.py` with the same schema.
 5. اكتب اسم الشارع (اختياري) واختار نوع الطريق.
 6. الشباك هيفتح لوحده. دوس `Q` للخروج، و`S` لحفظ الفحص في قاعدة البيانات.
 
-الموديل لازم يكون في `desktop/models/best.onnx`. لو مش موجود، الشباك هيقولك
-إن اللي شغال هو موديل تجريبي (smoke) وبخط أحمر — ده معناه إن التطبيق شغال لكن
-الموديل نفسه لسه مش متدرب.
+الموديل المتدرب مكانه `weights/best.pt` والتطبيق بيلاقيه لوحده. أول ما يفتح،
+بص على سطر `CHECK`: لو مكتوب `TRAINED` يبقى ده الموديل المتدرب فعلاً ورقمه
+(sha256) مطابق. ولو مكتوب `SMOKE CHECKPOINT` أو `NOT THE TRAINED MODEL` يبقى
+اللي شغال مش الموديل المتدرب، والشباك هيقولك ده في شريط ملوّن فوق الكيبورد.
 
 ---
 
@@ -62,6 +63,7 @@ The status panel is part of the evidence, so it is always on screen:
 | Line | What it tells you |
 | --- | --- |
 | `MODEL` | the exact file loaded, the runtime and the size it was exported at |
+| `CHECK` | whether that file is the trained model, proved by its sha256, or why it is not |
 | `SOURCE` | webcam 0, a video file with its length, or `photos 3/12 name.jpg` |
 | `FPS` | the measured frame rate and the measured inference time per frame |
 | `FRAME` | frame number, detections in this frame, the two thresholds in force |
@@ -71,9 +73,11 @@ The status panel is part of the evidence, so it is always on screen:
 | `FOUND` | the best detection of each class so far in this session |
 
 If the loaded model is a smoke checkpoint, a red bar says so in words:
-`SMOKE CHECKPOINT - NOT A TRAINED MODEL`. That is deliberate: a one-epoch model
-trained on a handful of synthetic images proves the pipeline, and must never be
-mistaken for the trained model in front of a committee.
+`SMOKE CHECKPOINT - NOT A TRAINED MODEL`. If it is a real checkpoint that is not
+the trained one (an older run, a different model, an export with no record), an
+orange bar says `NOT THE TRAINED MODEL`. That is deliberate: a placeholder, or a
+file that merely looks like a model, must never be mistaken for the trained model
+in front of a committee.
 
 **No accuracy figure is ever shown.** The application has not measured one for the
 loaded model, so it does not display one.
@@ -118,21 +122,31 @@ and the open-defect register show the desktop records with no extra step.
 The application loads, in this order:
 
 1. `--model <path>` if you gave one;
-2. `desktop/models/best.onnx`;
-3. any other `.onnx` in `desktop/models/`, `weights/` or `models/`;
-4. a `.pt` checkpoint found by the web application's own search, if Ultralytics is
-   installed.
+2. `weights/best.pt`, the trained checkpoint this repository ships;
+3. an ONNX export (`desktop/models/best.onnx` first), used **only** when PyTorch
+   is not installed in the Python that is running, because a `.pt` cannot be
+   opened without it;
+4. whatever the web application's own weights search finds.
 
-To make `best.onnx` from a trained checkpoint:
+It does not trust a file name. The loader reads the file's size and sha256 and
+compares them with the fingerprint of the trained checkpoint recorded in
+`desktop/ripdesktop/models.py`; an ONNX export is checked against the record
+`export_model.py` writes beside it. The result is printed in the terminal, shown
+as the `CHECK` line on every frame, and stored with each record in the database,
+so a record made with any other file can never be read later as a result from the
+trained model.
+
+To make an ONNX export from the trained checkpoint:
 
 ```bash
 python desktop/export_model.py weights/best.pt
 ```
 
 That needs PyTorch and Ultralytics (the training requirements), so run it where
-you trained, or on the Kaggle notebook. It exports, then **checks the export**:
-it runs the `.pt` and the `.onnx` on the same real photo and prints how many boxes
-agree. If they disagree it says `MISMATCH - do not ship this export`.
+you trained, or on the Kaggle notebook. It exports, writes `best.onnx.json`
+recording which checkpoint the file came from, then **checks the export**: it runs
+the `.pt` and the `.onnx` on the same real photo and prints how many boxes agree.
+If they disagree it says `MISMATCH - do not ship this export`.
 
 `--imgsz 320` exports a model roughly four times faster on a weak laptop, at some
 cost in accuracy on thin cracks. 640 is the size this project trains at.
@@ -206,9 +220,9 @@ Tested, with the commands in this folder:
 | What you see | What to do |
 | --- | --- |
 | `Camera 0 could not be opened` | Another app is using the camera, or Windows privacy settings block it. Press `V` for a video instead, or `--probe-cameras` to find the right index. |
-| `No model file was found` | Put `best.onnx` in `desktop/models/`, or run `python desktop/export_model.py weights/best.pt`. |
+| `No model file was found` | Put the trained checkpoint at `weights/best.pt`, or run `python desktop/export_model.py weights/best.pt`. |
 | The window is slow | `--detect-every 3`, or export at `--imgsz 320`. |
-| Nothing is detected on a real road | Check the red banner: if it says smoke checkpoint, the model is not trained yet. Otherwise lower the confidence slider. |
+| Nothing is detected on a real road | Check the banner: if it says smoke checkpoint or "not the trained model", the file being run is not the trained one. Otherwise lower the confidence slider: a close-up phone photo of a pothole often scores below the 0.25 default. |
 | Windows warns about the setup file | It is the official python.org installer being downloaded by `Setup (first time).bat`. |
 | `python -m pytest desktop/tests` skips a test | The parity test needs a model in `desktop/models/` and a photo; the skip message says which is missing. |
 

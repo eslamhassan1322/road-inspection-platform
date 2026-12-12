@@ -40,3 +40,7 @@ Thumbs.db
 # --- secrets --------------------------------------------------------------
 .streamlit/secrets.toml
 .env
+
+# The record export_model.py writes beside an ONNX file: it describes a binary
+# that is not committed, so it is not committed either.
+desktop/models/*.onnx.json

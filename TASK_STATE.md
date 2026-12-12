@@ -2,6 +2,36 @@
 
 Updated after every major stage. Newest entry first.
 
+## Desktop app runs the trained weights (2026-12-12)
+
+The Windows live-camera application was written before training finished, and it
+resolved its model ONNX-first: any `desktop/models/*.onnx` (a smoke export, say)
+outranked the trained `weights/best.pt`, and every file was reported as
+`model loaded` whether it was the trained model or a placeholder.
+
+What changed:
+
+* the default is `weights/best.pt` (yolov8s on RDD2022, 22,520,938 bytes, sha256
+  `288b620ae443...`). `--model <path>` still overrides it, and an ONNX export is
+  used ahead of it only when PyTorch is absent from the running Python, which is
+  the Windows setup path;
+* the loaded file's size and sha256 are checked against the fingerprint recorded
+  in `desktop/ripdesktop/models.py`; an ONNX export is checked against the record
+  `desktop/export_model.py` now writes beside it (`best.onnx.json`, with the
+  source checkpoint's sha256);
+* the verdict is a `CHECK` line on every frame plus a banner: red for a smoke
+  checkpoint, orange for a real file that is not the trained model, nothing when
+  the trained model is loaded. The same verdict goes into the `model_weights`
+  column of every record, so a row written by a placeholder cannot later be read
+  as a result from the trained model;
+* `desktop/tests/test_model_identity.py` (15 tests) holds that behaviour.
+
+Measured on a Linux box with one CPU core and no GPU, not on Windows: the trained
+checkpoint loads, detects real potholes on a real photo and a real clip, and runs
+at about 4.6 frames/s on 640x360 video through PyTorch (195 ms per frame) and 3.4
+frames/s through the ONNX export (298 ms). The webcam path itself is still
+unproven: there is no camera here.
+
 ## Where this stands
 
 **Stage: 8 of 9 - integration and testing, complete for everything that can run
