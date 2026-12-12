@@ -135,12 +135,19 @@ def build(
     if metrics:
         overall = metrics.get("overall") or metrics
         add(f"Source: `{_display(metrics_path)}`, generated {metrics.get('generated_at', 'unknown time')}.")
+        if metrics.get("source"):
+            add("")
+            add(f"**Provenance:** {metrics['source']}")
+        if metrics.get("weights_sha256"):
+            add(f"**Weights:** `{metrics.get('weights', 'weights')}` sha256 `{metrics['weights_sha256']}`.")
         add("")
         add("| Metric | Value |")
         add("| --- | --- |")
         for key in ("precision", "recall", "f1", "map50", "map50_95"):
             if overall.get(key) is not None:
                 add(f"| {key} | {overall[key]:.4f} |")
+            else:
+                add(f"| {key} | not measured |")
         per_class = metrics.get("per_class") or {}
         if per_class:
             add("")
@@ -149,9 +156,11 @@ def build(
             add("| Class | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |")
             add("| --- | --- | --- | --- | --- |")
             for name, row in per_class.items():
+                def _cell(value):
+                    return f"{value:.4f}" if value is not None else "not measured"
                 add(
-                    f"| {name} | {row.get('precision', 0):.4f} | {row.get('recall', 0):.4f} | "
-                    f"{row.get('map50', 0):.4f} | {row.get('map50_95', 0):.4f} |"
+                    f"| {name} | {_cell(row.get('precision'))} | {_cell(row.get('recall'))} | "
+                    f"{_cell(row.get('map50'))} | {_cell(row.get('map50_95'))} |"
                 )
     else:
         add(NOT_MEASURED)

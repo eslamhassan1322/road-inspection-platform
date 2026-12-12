@@ -29,9 +29,27 @@ _Not measured yet: the file this section reads does not exist in this checkout._
 
 ## Measured performance on the held-out RDD2022 split
 
-_Not measured yet: the file this section reads does not exist in this checkout._
+Source: `eval/results/metrics.json`, generated 2026-12-12.
 
-The numbers in the interface while this line is present come from whatever checkpoint is loaded, not from a finished training run.
+**Provenance:** Reported by the Kaggle training run's own evaluation on the RDD2022 test split. These numbers were produced by that run, not re-measured in this repository.
+**Weights:** `weights/best.pt` sha256 `288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4`.
+
+| Metric | Value |
+| --- | --- |
+| precision | not measured |
+| recall | not measured |
+| f1 | not measured |
+| map50 | 0.5682 |
+| map50_95 | 0.2838 |
+
+Per class:
+
+| Class | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |
+| --- | --- | --- | --- | --- |
+| D00 | not measured | not measured | 0.5961 | not measured |
+| D10 | not measured | not measured | 0.5550 | not measured |
+| D20 | not measured | not measured | 0.6641 | not measured |
+| D40 | not measured | not measured | 0.4578 | not measured |
 
 ## Confidence threshold
 
