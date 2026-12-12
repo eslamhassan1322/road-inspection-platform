@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.eslamhassan.roadinspection"
-    android:versionCode="3"
-    android:versionName="2.1">
+    android:versionCode="4"
+    android:versionName="2.2">
 
     <!-- No INTERNET permission on purpose: the detector runs on the phone and the
          app must not be able to send anything anywhere. -->
