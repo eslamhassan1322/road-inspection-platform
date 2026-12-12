@@ -15,9 +15,10 @@ from pathlib import Path
 # app/config.py -> app/ -> repository root
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# The version of this application, stamped on every inspection it saves. Bump it when
-# behaviour that affects a stored record changes, so two records can be told apart.
-APP_VERSION = "1.0.0"
+# The application version lives in app/versions.py, which is stamped on every
+# inspection. It is re-exported here so existing imports keep working, but versions.py
+# is the single place to change it.
+from app.versions import APP_VERSION  # noqa: E402  (kept last: it imports nothing)
 
 # Where the trained weights are expected. train/train_yolo.py writes runs to
 # this folder by default, so a fresh training run needs no configuration here.

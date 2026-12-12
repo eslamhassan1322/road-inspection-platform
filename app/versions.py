@@ -24,17 +24,18 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-# Import the configuration in a way that works under both launch layouts. When the
-# repository root is on sys.path the package import works; when only the app/
-# directory is on sys.path - which is what Streamlit Cloud does with the entry
-# script's folder - the package import fails and the plain module import succeeds.
-# The absolute form alone broke the deployed app with an ImportError at this line
-# while every local check passed, because locally the repository root is always
-# importable.
-try:  # normal case: imported as app.versions
-    from .config import APP_VERSION, REPO_ROOT
-except ImportError:  # launched with app/ itself on sys.path
-    from config import APP_VERSION, REPO_ROOT
+# This module deliberately imports nothing from the rest of the app. The deployed
+# container runs the entry script with its own folder on sys.path, where an absolute
+# "from app.config import ..." inside the package failed and the fallback
+# "from config import ..." resolved to OpenCV's own cv2/config.py, a different module
+# with the same name. Both failures happened only in production. Computing the two
+# values here, from this file's own location, removes the ambiguity entirely.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# The version of this application, stamped on every inspection it saves. Bump it when
+# behaviour that affects a stored record changes, so two records can be told apart.
+# app/config.py re-exports this value, so there is still one place to change it.
+APP_VERSION = "1.0.0"
 
 UNVERSIONED = "unversioned"
 
