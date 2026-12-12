@@ -1,0 +1,20 @@
+{
+  "generated_at": "2026-12-12",
+  "source": "Reported by the Kaggle training run's own evaluation on the RDD2022 test split. These numbers were produced by that run, not re-measured in this repository.",
+  "weights": "weights/best.pt",
+  "weights_sha256": "288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4",
+  "model": "Ultralytics YOLOv8s, 640 px",
+  "split": "test",
+  "classes_in_order": ["D00", "D10", "D20", "D40"],
+  "overall": {
+    "map50": 0.5682,
+    "map50_95": 0.2838
+  },
+  "per_class": {
+    "D00": {"map50": 0.5961},
+    "D10": {"map50": 0.5550},
+    "D20": {"map50": 0.6641},
+    "D40": {"map50": 0.4578}
+  },
+  "note": "Precision and recall for the test split were not supplied with these numbers and are deliberately absent rather than estimated. Pothole (D40) is the weakest class."
+}
