@@ -50,9 +50,19 @@ exactly reversible.
 training export's withheld count. All 20 Streamlit pages render with 0 exceptions on a
 seeded database after the schema change.
 
-**Not done, and said so in the docs.** The page work in part (b); no transport (a bundle is
-still a file a person moves); no automatic merging of defects, surveys or roads; and the
-conflict resolution UI is a function (`database.resolve_conflict`) with no screen yet.
+**The import button was clicked through in a browser**, not only tested in-process: the app
+was started with `streamlit run`, driven in headless Chrome, a real version 2 bundle from a
+second database was uploaded, checked and imported, and the page reported `Imported 1
+record(s); 0 were already here; 0 conflict(s) recorded; 0 suppressed as deleted; 0
+rejected.` The database then held both machines' records. That run found a real bug: the
+import set its success message and then called `st.rerun()`, which discarded the message, so
+the database changed and the screen said nothing. The result is now kept in session state
+and shown on the next run.
+
+**Not done, and said so in the docs.** The page work in part (b): peers, run history, a
+conflicts table with both versions and a resolve action, and the contested badges. No
+transport - a bundle is still a file a person moves. No automatic merging of defects,
+surveys or roads.
 ## The analytics page: the numbers in one place (2026-12-13)
 
 The audit's analytics item. The complaint was never that the numbers were wrong: it was

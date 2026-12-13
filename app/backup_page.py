@@ -176,9 +176,11 @@ def render() -> None:
     # -- move records between machines ------------------------------------
     st.markdown("#### Move records to another machine")
     st.caption(
-        "A bundle is a JSON file of records, their detections and their tracked defects. It is how a laptop that "
-        "worked offline reaches the main database. Importing only ever **adds**: a record that is already there is "
-        "skipped, never changed, so a merge cannot overwrite a result somebody reviewed."
+        "A bundle is a JSON file of records with their detections and tracked defects, the review trail and every "
+        "decision, the defect register with its visits and history, alerts with theirs, surveys, roads and segments. "
+        "It is how a laptop that worked offline reaches the main database. An import never overwrites: a record that "
+        "is already here with the same content is skipped, and one that differs becomes a **conflict** for a person "
+        "to resolve. A record deleted here is not brought back by an older bundle."
     )
 
     export_col, import_col = st.columns(2)
@@ -207,6 +209,17 @@ def render() -> None:
 
     with import_col:
         st.markdown("**Import into this database**")
+        # The result of an import is kept for the run after it: the import reruns the page,
+        # and a message set in the same run as a rerun is thrown away before anyone reads it.
+        finished = st.session_state.pop("sync_result", None)
+        if finished:
+            st.success(
+                f"Imported {finished['added']} record(s); {finished['already_present']} were already here; "
+                f"{finished['conflicts']} conflict(s) recorded; {finished['suppressed']} suppressed as deleted; "
+                f"{finished['rejected']} rejected."
+            )
+            for reason in finished["reasons"][:5]:
+                st.caption(f"- {reason}")
         uploaded = st.file_uploader("Bundle", type=["json"], key="sync-upload", accept_multiple_files=False)
         if uploaded is not None:
             payload = uploaded.getvalue()
@@ -220,6 +233,7 @@ def render() -> None:
                     st.session_state["sync_payload"] = payload
                     st.info(
                         f"Would add {preview['added']} record(s); {preview['already_present']} already present; "
+                        f"{preview['conflicts']} conflict(s); {preview['suppressed']} suppressed as deleted; "
                         f"{preview['rejected']} rejected."
                     )
                     for reason in preview["reasons"][:5]:
@@ -234,15 +248,12 @@ def render() -> None:
                     except sync.SyncError as error:
                         st.error(str(error))
                     else:
-                        st.success(
-                            f"Imported {result['added']} record(s); {result['already_present']} were already here; "
-                            f"{result['rejected']} rejected."
-                        )
+                        st.session_state["sync_result"] = result
                         st.session_state.pop("sync_preview", None)
                         st.session_state.pop("sync_payload", None)
                         st.rerun()
 
     st.caption(
-        "Not carried by a bundle in this version: reviews and their audit trail, alerts, surveys, roads and "
-        "segments, and the link from a repaired defect to the inspection that resolved it."
+        "The link from a repaired defect to the inspection that resolved it does not travel: it is a row id on the "
+        "machine that made it. `docs/SYNC_DESIGN.md` has the merge rules in full."
     )
