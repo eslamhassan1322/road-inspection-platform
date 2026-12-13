@@ -1,20 +1,61 @@
 {
-  "generated_at": "2026-12-12",
+  "generated_at": "2026-12-12T03:10:43+00:00",
   "source": "Reported by the Kaggle training run's own evaluation on the RDD2022 test split. These numbers were produced by that run, not re-measured in this repository.",
+  "source_file": "runs/rdd2022_yolov8s_30ep/eval/metrics.json",
   "weights": "weights/best.pt",
   "weights_sha256": "288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4",
   "model": "Ultralytics YOLOv8s, 640 px",
   "split": "test",
-  "classes_in_order": ["D00", "D10", "D20", "D40"],
+  "imgsz": 640,
+  "conf_threshold": 0.001,
+  "iou_threshold": 0.6,
+  "data": "RDD2022, test split, as the run saw it: runs/rdd2022_yolov8s_30ep/dataset_data.yaml",
+  "classes_in_order": [
+    "D00",
+    "D10",
+    "D20",
+    "D40"
+  ],
   "overall": {
-    "map50": 0.5682,
-    "map50_95": 0.2838
+    "precision": 0.6181972920344113,
+    "recall": 0.536760028500432,
+    "f1": 0.5746075464288465,
+    "map50": 0.5682320907390773,
+    "map50_95": 0.2837974683336322
   },
   "per_class": {
-    "D00": {"map50": 0.5961},
-    "D10": {"map50": 0.5550},
-    "D20": {"map50": 0.6641},
-    "D40": {"map50": 0.4578}
+    "D00": {
+      "precision": 0.6390792792686052,
+      "recall": 0.5655629139072847,
+      "f1": 0.6000778346440434,
+      "map50": 0.5960899562971287,
+      "map50_95": 0.32280678999304735,
+      "description": "Longitudinal crack"
+    },
+    "D10": {
+      "precision": 0.598989529877197,
+      "recall": 0.5388457269700333,
+      "f1": 0.5673280850312973,
+      "map50": 0.5549718672268441,
+      "map50_95": 0.2602502797081334,
+      "description": "Transverse crack"
+    },
+    "D20": {
+      "precision": 0.6513134815940115,
+      "recall": 0.6277678795213998,
+      "f1": 0.6393239643292405,
+      "map50": 0.6640623627008438,
+      "map50_95": 0.35578584658583906,
+      "description": "Alligator crack"
+    },
+    "D40": {
+      "precision": 0.5834068773978318,
+      "recall": 0.41486359360301034,
+      "f1": 0.4849072084588811,
+      "map50": 0.45780417673149254,
+      "map50_95": 0.1963469570475087,
+      "description": "Pothole"
+    }
   },
-  "note": "Precision and recall for the test split were not supplied with these numbers and are deliberately absent rather than estimated. Pothole (D40) is the weakest class."
+  "note": "Every value is copied from the run's own evaluation at runs/rdd2022_yolov8s_30ep/eval/metrics.json; nothing here was re-measured in this repository. Precision and recall are measured at confidence 0.001 and IoU 0.6, the evaluation protocol, not the application's 0.25 operating point. Pothole (D40) is the weakest class: recall 0.4149 and mAP@0.5:0.95 0.1963, both the lowest of the four."
 }

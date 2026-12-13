@@ -10,7 +10,28 @@ Detecting and locating four classes of road damage in a still photo of a road su
 
 The model this card describes is the checkpoint committed in the repository, `weights/best.pt`: Ultralytics YOLOv8s, 640 px, sha256 `288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4`, produced by the Kaggle training run.
 
-The training arguments of the run that produced the shipped checkpoint are not in this repository: the Kaggle run's own `args.yaml` was not committed, so nothing here prints its epochs, batch size or learning rate. What that run recorded about the model is in `eval/results/metrics.json` (`model`: `Ultralytics YOLOv8s, 640 px`).
+The run's own `args.yaml` is committed in the repository at `runs/rdd2022_yolov8s_30ep/args.yaml`. Its arguments:
+
+| Setting | Value |
+| --- | --- |
+| model | `yolov8s.pt` |
+| epochs | `30` |
+| imgsz | `640` |
+| batch | `16` |
+| optimizer | `auto` |
+| lr0 | `0.01` |
+| patience | `15` |
+| device | `""` |
+| data | `/kaggle/working/yolo/data.yaml` |
+| seed | `0` |
+
+What the run's own log records (`runs/rdd2022_yolov8s_30ep/run_log.json`): 30 of 30 epochs completed, best epoch 30 by mAP@0.5:0.95 (0.28783), Tesla T4, 329.4 minutes wall clock.
+
+Deviations from `configs/kaggle.yaml` that the run recorded for itself:
+
+- epochs 30 instead of the 60 in configs/kaggle.yaml: RDD2022 is about 47k labelled images, 70% of that is about 33k training images, about 2,060 iterations an epoch at batch 16, roughly 11 minutes of training plus about 1.5 minutes of validation per epoch on a single 16 GB T4. 60 epochs is therefore about 12-13 hours, at or past Kaggle's 12 hour GPU session cap; 30 epochs is about 6-6.5 hours. Everything else in the config is untouched, including patience 15.
+- internet enabled: the config fine-tunes from pretrained COCO weights (yolov8s.pt) that Ultralytics downloads on first use, so with internet off the run cannot start. The dataset is still attached as a kernel input.
+- the converted YOLO dataset is written to /kaggle/temp when it has room, because the repository's build_dataset.py copies the images (about 13 GB) rather than linking them; only the weights, metrics, curves and this log are copied into the saved output.
 
 ## Data it was trained on
 
@@ -18,27 +39,32 @@ _Not measured yet: the file this section reads does not exist in this checkout._
 
 ## Measured performance on the held-out RDD2022 split
 
-Source: `eval/results/metrics.json`, generated 2026-12-12.
+Source: `eval/results/metrics.json`, generated 2026-12-12T03:10:43+00:00, split `test`.
 
 **Provenance:** Reported by the Kaggle training run's own evaluation on the RDD2022 test split. These numbers were produced by that run, not re-measured in this repository.
 **Weights:** `weights/best.pt` sha256 `288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4`.
+**Run artifact:** `runs/rdd2022_yolov8s_30ep/eval/metrics.json`.
+
+**Evaluation protocol:** confidence 0.001 and IoU 0.6. Those are the protocol the evaluation ran at, not the application's operating point, which defaults to 0.25; a precision or recall figure below is therefore not the figure the application shows.
 
 | Metric | Value |
 | --- | --- |
-| precision | not measured |
-| recall | not measured |
-| f1 | not measured |
+| precision | 0.6182 |
+| recall | 0.5368 |
+| f1 | 0.5746 |
 | map50 | 0.5682 |
 | map50_95 | 0.2838 |
 
 Per class:
 
-| Class | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |
-| --- | --- | --- | --- | --- |
-| D00 | not measured | not measured | 0.5961 | not measured |
-| D10 | not measured | not measured | 0.5550 | not measured |
-| D20 | not measured | not measured | 0.6641 | not measured |
-| D40 | not measured | not measured | 0.4578 | not measured |
+| Class | Precision | Recall | F1 | mAP@0.5 | mAP@0.5:0.95 |
+| --- | --- | --- | --- | --- | --- |
+| D00 | 0.6391 | 0.5656 | 0.6001 | 0.5961 | 0.3228 |
+| D10 | 0.5990 | 0.5388 | 0.5673 | 0.5550 | 0.2603 |
+| D20 | 0.6513 | 0.6278 | 0.6393 | 0.6641 | 0.3558 |
+| D40 | 0.5834 | 0.4149 | 0.4849 | 0.4578 | 0.1963 |
+
+The weakest class is D40 (Pothole): mAP@0.5 0.4578, mAP@0.5:0.95 0.1963, the lowest of the classes measured.
 
 ## Confidence threshold
 

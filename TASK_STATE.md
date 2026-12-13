@@ -1097,7 +1097,7 @@ exists for it.
 | 0 | Channel-order fix | Tested | `tests/test_inference_channels.py`; browser run matched a direct library call exactly |
 | 0 | Desktop merged | Tested | `pytest desktop/tests` 17 passed, 1 skipped; window never opened here |
 | 0 | Web application | Verified | Every page opened in a browser, screenshots in the testing report |
-| 0 | Real training and evaluation | In Progress | The Kaggle run's YOLOv8s checkpoint is committed at `weights/best.pt` (22,520,938 bytes, sha256 `288b620a...`) and its own test-split evaluation is in `eval/results/metrics.json`. Missing: the run's own training artifacts, and a re-measurement of that checkpoint in this repository |
+| 0 | Real training and evaluation | In Progress | The Kaggle run's YOLOv8s checkpoint is committed at `weights/best.pt` (22,520,938 bytes, sha256 `288b620a...`), its own artifacts are committed at `runs/rdd2022_yolov8s_30ep/`, and its test-split evaluation (precision 0.6182, recall 0.5368, F1 0.5746, mAP@0.5 0.5682) is summarised in `eval/results/metrics.json`. Missing: a re-measurement of that checkpoint inside this repository |
 | 0 | Android verified, PT/TFLite parity | Not Started | Android lives with another agent; no TFLite export |
 | 1 | GPS and GIS | Tested | Map, density grid, districts, GeoJSON, provenance table; unit tests for parsing, validation, grid and export |
 | 1 | Road Condition Index | Tested | `tests/test_rci.py`; page browser-tested |
@@ -1165,7 +1165,7 @@ exists for it.
 
 ### Stage 3 - Model development (partly done)
 - Training script, configs, smoke mode: built and executed on CPU for one epoch.
-- **Real fine-tuning: done on Kaggle, not in this repository.** The run's checkpoint is committed at `weights/best.pt`; its own `args.yaml` was not committed, so no document here prints its epochs or batch size.
+- **Real fine-tuning: done on Kaggle, not in this repository.** The run's checkpoint is committed at `weights/best.pt`, and the run's own `args.yaml`, `results.csv` and `run_log.json` are committed at `runs/rdd2022_yolov8s_30ep/`: 30 epochs completed, best epoch 30, Tesla T4, 329.4 minutes.
 
 ### Stage 2 - Dataset preparation (done)
 - Verify, convert, per-country three-way split, `data.yaml`, class distribution

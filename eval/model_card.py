@@ -53,8 +53,14 @@ def _read_yaml(path: Path) -> dict:
     return result
 
 
-def _find_train_args(weights: Path | None) -> Path | None:
-    """The args.yaml that sits beside the weights, or the newest one under runs/."""
+RUN_DIR = REPO_ROOT / "runs" / "rdd2022_yolov8s_30ep"
+
+
+def _find_train_args(weights: Path | None, run_dir: Path | None = None) -> Path | None:
+    """The args.yaml of the run behind the shipped weights, else beside the weights, else the newest under runs/."""
+    run_args = Path(run_dir or RUN_DIR) / "args.yaml"
+    if run_args.is_file():
+        return run_args
     if weights:
         candidate = Path(weights).parent.parent / "args.yaml"
         if candidate.is_file():
@@ -63,23 +69,34 @@ def _find_train_args(weights: Path | None) -> Path | None:
     return runs[0] if runs else None
 
 
+def _per_class_rows(metrics: dict | None) -> list[tuple[str, dict]]:
+    """Per-class rows as (name, row), whether the file stores them as a dict or a list."""
+    per_class = (metrics or {}).get("per_class") or {}
+    if isinstance(per_class, dict):
+        return list(per_class.items())
+    return [(row.get("class") or str(row.get("class_id")), row) for row in per_class]
+
+
 def build(
     weights: Path | None = None,
     metrics_path: Path | None = None,
     sweep_path: Path | None = None,
     dataset_report: Path | None = None,
     egyptian_path: Path | None = None,
+    run_dir: Path | None = None,
 ) -> str:
     """Return the model card as markdown, built from whatever exists."""
     metrics_path = metrics_path or REPO_ROOT / "eval" / "results" / "metrics.json"
     sweep_path = sweep_path or REPO_ROOT / "eval" / "results" / "threshold_sweep.json"
     dataset_report = dataset_report or REPO_ROOT / "data" / "yolo" / "dataset_report.md"
     egyptian_path = egyptian_path or REPO_ROOT / "eval" / "results" / "egyptian_metrics.json"
+    run_dir = Path(run_dir) if run_dir is not None else RUN_DIR
 
     metrics = _read_json(metrics_path)
     sweep = _read_json(sweep_path)
     egyptian = _read_json(egyptian_path)
-    args_path = _find_train_args(weights)
+    run_log = _read_json(run_dir / "run_log.json")
+    args_path = _find_train_args(weights, run_dir)
     train_args = _read_yaml(args_path) if args_path else {}
 
     lines: list[str] = []
@@ -129,13 +146,38 @@ def build(
             add("")
             add(f"Smoke run's arguments, read from `{_display(args_path)}`:")
         else:
-            add(f"Training arguments read from `{_display(args_path)}`:")
+            add(
+                f"The run's own `args.yaml` is committed in the repository at `{_display(args_path)}`. "
+                "Its arguments:"
+            )
         add("")
         add("| Setting | Value |")
         add("| --- | --- |")
         for key in interesting:
             if key in train_args:
                 add(f"| {key} | `{train_args[key]}` |")
+        if run_log and "smoke" not in str(args_path).lower():
+            completed, requested = run_log.get("epochs_completed"), run_log.get("epochs_requested")
+            best = run_log.get("best_epoch_by_map50_95") or {}
+            facts = []
+            if completed is not None:
+                facts.append(f"{completed} of {requested} epochs completed")
+            if best.get("epoch"):
+                facts.append(f"best epoch {best['epoch']} by mAP@0.5:0.95 ({best['map50_95']:.5f})")
+            if run_log.get("gpu"):
+                facts.append(str(run_log["gpu"]))
+            if run_log.get("wall_clock_minutes"):
+                facts.append(f"{run_log['wall_clock_minutes']:.1f} minutes wall clock")
+            if facts:
+                add("")
+                add(f"What the run's own log records (`{_display(run_dir / 'run_log.json')}`): " + ", ".join(facts) + ".")
+            deviations = run_log.get("deviations") or []
+            if deviations:
+                add("")
+                add("Deviations from `configs/kaggle.yaml` that the run recorded for itself:")
+                add("")
+                for item in deviations:
+                    add(f"- {item}")
     elif metrics:
         add(
             "The training arguments of the run that produced the shipped checkpoint are not in this repository: the "
@@ -162,12 +204,25 @@ def build(
     add("")
     if metrics:
         overall = metrics.get("overall") or metrics
-        add(f"Source: `{_display(metrics_path)}`, generated {metrics.get('generated_at', 'unknown time')}.")
+        add(
+            f"Source: `{_display(metrics_path)}`, generated {metrics.get('generated_at', 'unknown time')}"
+            + (f", split `{metrics['split']}`" if metrics.get("split") else "")
+            + "."
+        )
         if metrics.get("source"):
             add("")
             add(f"**Provenance:** {metrics['source']}")
         if metrics.get("weights_sha256"):
             add(f"**Weights:** `{metrics.get('weights', 'weights')}` sha256 `{metrics['weights_sha256']}`.")
+        if metrics.get("source_file"):
+            add(f"**Run artifact:** `{metrics['source_file']}`.")
+        if metrics.get("conf_threshold") is not None and metrics.get("iou_threshold") is not None:
+            add("")
+            add(
+                f"**Evaluation protocol:** confidence {metrics['conf_threshold']} and IoU {metrics['iou_threshold']}. "
+                "Those are the protocol the evaluation ran at, not the application's operating point, which defaults "
+                "to 0.25; a precision or recall figure below is therefore not the figure the application shows."
+            )
         add("")
         add("| Metric | Value |")
         add("| --- | --- |")
@@ -181,14 +236,28 @@ def build(
             add("")
             add("Per class:")
             add("")
-            add("| Class | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |")
-            add("| --- | --- | --- | --- | --- |")
-            for name, row in per_class.items():
+            add("| Class | Precision | Recall | F1 | mAP@0.5 | mAP@0.5:0.95 |")
+            add("| --- | --- | --- | --- | --- | --- |")
+            for name, row in _per_class_rows(metrics):
                 def _cell(value):
                     return f"{value:.4f}" if value is not None else "not measured"
                 add(
                     f"| {name} | {_cell(row.get('precision'))} | {_cell(row.get('recall'))} | "
-                    f"{_cell(row.get('map50'))} | {_cell(row.get('map50_95'))} |"
+                    f"{_cell(row.get('f1'))} | {_cell(row.get('map50'))} | {_cell(row.get('map50_95'))} |"
+                )
+            scored = [(name, row) for name, row in _per_class_rows(metrics) if row.get("map50") is not None]
+            if len(scored) >= 2:
+                weakest_name, weakest_row = min(scored, key=lambda item: item[1]["map50"])
+                add("")
+                add(
+                    f"The weakest class is {weakest_name}"
+                    + (f" ({weakest_row['description']})" if weakest_row.get("description") else "")
+                    + f": mAP@0.5 {weakest_row['map50']:.4f}"
+                    + (
+                        f", mAP@0.5:0.95 {weakest_row['map50_95']:.4f}"
+                        if weakest_row.get("map50_95") is not None else ""
+                    )
+                    + ", the lowest of the classes measured."
                 )
     else:
         add(NOT_MEASURED)
@@ -246,12 +315,13 @@ def build(
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Generate the model card from run artifacts")
     parser.add_argument("--out", default="docs/MODEL_CARD.md")
+    parser.add_argument("--run-dir", default=None, help="The training run's folder, holding args.yaml and run_log.json")
     args = parser.parse_args(argv)
     out = Path(args.out)
     if not out.is_absolute():
         out = REPO_ROOT / out
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(build(), encoding="utf-8")
+    out.write_text(build(run_dir=Path(args.run_dir) if args.run_dir else None), encoding="utf-8")
     print(f"Wrote {out}")
     return 0
 

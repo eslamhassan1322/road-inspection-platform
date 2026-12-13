@@ -44,7 +44,7 @@ def test_measured_metrics_appear_verbatim():
         egyptian_path=folder / "missing2.json",
     )
     assert "0.4000" in card  # map50 as written, not rounded into something else
-    assert "| D40 | 0.6000 | 0.3000 | 0.5000 | 0.2500 |" in card
+    assert "| D40 | 0.6000 | 0.3000 | not measured | 0.5000 | 0.2500 |" in card
 
 
 def test_smoke_arguments_are_labelled_as_the_smoke_run():
@@ -68,6 +68,7 @@ def test_smoke_arguments_are_labelled_as_the_smoke_run():
     )
     card = build(
         weights=run / "weights" / "best.pt",
+        run_dir=folder / "no_run",
         metrics_path=metrics,
         sweep_path=folder / "missing.json",
         dataset_report=folder / "missing.md",
@@ -78,8 +79,8 @@ def test_smoke_arguments_are_labelled_as_the_smoke_run():
     assert "`weights/best.pt`" in card
 
 
-def test_missing_training_arguments_do_not_fall_back_to_a_model_claim():
-    """With no args.yaml, the card says the arguments are not in the repository, and prints none."""
+def test_the_committed_runs_arguments_are_found_even_without_the_weights_path():
+    """The card reads the run folder that is committed, not whatever a missing weights path implies."""
     folder = Path(tempfile.mkdtemp())
     metrics = folder / "metrics.json"
     metrics.write_text(
@@ -88,12 +89,13 @@ def test_missing_training_arguments_do_not_fall_back_to_a_model_claim():
     )
     card = build(
         weights=folder / "weights" / "best.pt",
+        run_dir=folder / "no_run",
         metrics_path=metrics,
         sweep_path=folder / "missing.json",
         dataset_report=folder / "missing.md",
         egyptian_path=folder / "missing2.json",
     )
-    assert "training arguments of the run that produced the shipped checkpoint are not in this repository" in card
+    assert "runs/rdd2022_yolov8s_30ep/args.yaml" in card
     assert "yolov8n" not in card
 
 
@@ -120,3 +122,37 @@ def test_a_sweep_on_other_weights_is_not_called_the_models_f1():
         egyptian_path=folder / "missing2.json",
     )
     assert "names a different weights path" in card
+
+
+def test_per_class_f1_is_printed_when_the_run_reports_it():
+    """A run that reports F1 per class must not have that column silently dropped."""
+    folder = Path(tempfile.mkdtemp())
+    metrics = folder / "metrics.json"
+    metrics.write_text(
+        json.dumps(
+            {
+                "split": "test",
+                "overall": {"precision": 0.6182, "recall": 0.5368, "f1": 0.5746, "map50": 0.5682, "map50_95": 0.2838},
+                "per_class": {
+                    "D40": {
+                        "precision": 0.5834,
+                        "recall": 0.4149,
+                        "f1": 0.4849,
+                        "map50": 0.4578,
+                        "map50_95": 0.1963,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    card = build(
+        weights=None,
+        metrics_path=metrics,
+        sweep_path=folder / "missing.json",
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+    )
+    assert "| D40 | 0.5834 | 0.4149 | 0.4849 | 0.4578 | 0.1963 |" in card
+    assert "| precision | 0.6182 |" in card
+    assert "| recall | 0.5368 |" in card

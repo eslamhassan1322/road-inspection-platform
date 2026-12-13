@@ -10,7 +10,7 @@ was created from scratch on 11 December 2026. Every file in it was written for
 this project. Nothing was inherited, so nothing was "kept" from earlier work.
 
 **Read this second: the trained weights are here, and the numbers are measured.**
-`weights/best.pt` is a YOLOv8s fine-tuned on RDD2022 for 60 epochs. On the RDD2022
+`weights/best.pt` is a YOLOv8s fine-tuned on RDD2022 for 30 epochs. That 30 was an explicit override of the 60-epoch default in `configs/kaggle.yaml`, because 60 would have run at or past Kaggle's 12-hour GPU session cap; the config keeps its 60 as the record of the default. The run's own log and every file it produced are committed in `runs/rdd2022_yolov8s_30ep/`, which records 30 of 30 epochs completed, epoch 30 the best by mAP@0.5:0.95. On the RDD2022
 test split it scores mAP@0.5 0.5682 and mAP@0.5:0.95 0.2838, reported by the
 training run's own evaluation and committed in `eval/results/metrics.json`; it is
 not re-measured by this repository. That is the only trained checkpoint the project

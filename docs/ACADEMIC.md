@@ -168,12 +168,15 @@ configuration is easier to defend than a table of trials.
 - The run folder holds `weights/best.pt`, `weights/last.pt`, `results.csv`
   (one row of metrics per epoch), `args.yaml` and the training plots.
 - **Training was not run in the environment that built this repository** (no
-  GPU). It was run on Kaggle, and that run's checkpoint is committed at
-  `weights/best.pt` with its size and sha256 in `weights/README.md`. The numbers
-  it reported for itself are in `eval/results/metrics.json`, marked there as the
-  run's own rather than a re-measurement here, and its training arguments were
-  not committed. Re-evaluating that checkpoint in this repository is what
-  produces a number this repository can stand behind on its own.
+  GPU). It was run on Kaggle for 30 epochs, an explicit override of the config's
+  60 because 60 would have run at or past Kaggle's 12-hour session cap, and every
+  file it produced is committed at `runs/rdd2022_yolov8s_30ep/` - its
+  `args.yaml`, `results.csv`, `run_log.json`, curves and test-split evaluation -
+  beside the checkpoint at `weights/best.pt`. The numbers it reported for itself
+  are summarised in `eval/results/metrics.json`, marked there as the run's own
+  rather than a re-measurement here. Re-evaluating that checkpoint in this
+  repository is what produces a number this repository can stand behind on its
+  own.
 
 ## 12. Model Evaluation
 
@@ -194,10 +197,14 @@ curve from the validation run, and writes `metrics_table.md` for direct pasting.
 **Per-class result:** *[your result]* - from the same table.
 
 What the Kaggle run reported for `weights/best.pt` on the test split, recorded in
-`eval/results/metrics.json`: mAP@0.5 0.5682, mAP@0.5:0.95 0.2838, and per class
-mAP@0.5 D00 0.5961, D10 0.5550, D20 0.6641, D40 0.4578. Those are that run's own
-numbers, not a measurement made here; precision and recall were not supplied with
-them, so they stay blank until you re-run the evaluation on this checkpoint.
+`eval/results/metrics.json` and in the run's own `runs/rdd2022_yolov8s_30ep/eval/metrics.json`:
+precision 0.6182, recall 0.5368, F1 0.5746, mAP@0.5 0.5682, mAP@0.5:0.95 0.2838,
+and per class (P / R / F1 / mAP@0.5 / mAP@0.5:0.95) D00 0.6391 / 0.5656 / 0.6001 /
+0.5961 / 0.3228, D10 0.5990 / 0.5388 / 0.5673 / 0.5550 / 0.2603, D20 0.6513 /
+0.6278 / 0.6393 / 0.6641 / 0.3558, D40 0.5834 / 0.4149 / 0.4849 / 0.4578 / 0.1963.
+Those are that run's own numbers, measured at confidence 0.001 and IoU 0.6, the
+evaluation protocol rather than the application's 0.25 operating point, and not a
+measurement made here.
 
 Do not fill these in from memory, from a tutorial, or from another paper. A
 number that cannot be reproduced from a run of this code does not belong in the
