@@ -1,10 +1,11 @@
 # Academic documentation
 
-The eighteen sections the specification asks for. Where a number depends on a
-run that was not made in this environment, the text says *[your result]* instead of
-containing a plausible-looking figure. The Kaggle run's own evaluation of its
-checkpoint is recorded, with its provenance, in `eval/results/metrics.json`, and
-section 12 is where the result you re-run here goes. Nothing here is invented.
+The eighteen sections the specification asks for. Every number states the file it
+came from and whether it was measured here or by the training run itself; where
+the project has not measured something, the text says so instead of containing a
+plausible-looking figure. The run's own evaluation of the shipped checkpoint is
+committed at `runs/rdd2022_yolov8s_30ep/eval/metrics.json` and summarised in
+`eval/results/metrics.json`. Nothing here is invented.
 
 ---
 
@@ -193,22 +194,36 @@ Measured on the held-out test split, overall and per class:
 `eval/evaluate.py` also copies the confusion matrix and the precision-recall
 curve from the validation run, and writes `metrics_table.md` for direct pasting.
 
-**Overall result:** *[your result]* - run the evaluation and paste the table.
-**Per-class result:** *[your result]* - from the same table.
+**Overall result, RDD2022 test split:** precision 0.6182, recall 0.5368, F1 0.5746,
+mAP@0.5 0.5682, mAP@0.5:0.95 0.2838.
 
-What the Kaggle run reported for `weights/best.pt` on the test split, recorded in
-`eval/results/metrics.json` and in the run's own `runs/rdd2022_yolov8s_30ep/eval/metrics.json`:
-precision 0.6182, recall 0.5368, F1 0.5746, mAP@0.5 0.5682, mAP@0.5:0.95 0.2838,
-and per class (P / R / F1 / mAP@0.5 / mAP@0.5:0.95) D00 0.6391 / 0.5656 / 0.6001 /
-0.5961 / 0.3228, D10 0.5990 / 0.5388 / 0.5673 / 0.5550 / 0.2603, D20 0.6513 /
-0.6278 / 0.6393 / 0.6641 / 0.3558, D40 0.5834 / 0.4149 / 0.4849 / 0.4578 / 0.1963.
-Those are that run's own numbers, measured at confidence 0.001 and IoU 0.6, the
-evaluation protocol rather than the application's 0.25 operating point, and not a
-measurement made here.
+**Per-class result, the same split:**
 
-Do not fill these in from memory, from a tutorial, or from another paper. A
-number that cannot be reproduced from a run of this code does not belong in the
-report.
+| Class | Precision | Recall | F1 | mAP@0.5 | mAP@0.5:0.95 |
+| --- | --- | --- | --- | --- | --- |
+| D00 longitudinal crack | 0.6391 | 0.5656 | 0.6001 | 0.5961 | 0.3228 |
+| D10 transverse crack | 0.5990 | 0.5388 | 0.5673 | 0.5550 | 0.2603 |
+| D20 alligator crack | 0.6513 | 0.6278 | 0.6393 | 0.6641 | 0.3558 |
+| D40 pothole | 0.5834 | 0.4149 | 0.4849 | 0.4578 | 0.1963 |
+
+**Where these numbers come from, and what they are not.** They are the Kaggle
+training run's own evaluation of the shipped checkpoint `weights/best.pt`
+(sha256 `288b620ae443…`) on the RDD2022 test split, at 640 px, confidence 0.001
+and IoU 0.6. That is the evaluation protocol, not the application's operating
+point, which defaults to 0.25, so these are not the figures the application shows
+at its default settings. The run's own file is committed at
+`runs/rdd2022_yolov8s_30ep/eval/metrics.json`, with `eval/metrics_table.md` beside
+it, and the summary this documentation quotes is `eval/results/metrics.json`.
+They were produced by that run, not re-measured in this repository:
+`eval/evaluate.py` here has only been run on synthetic data. Re-running it on this
+checkpoint and this split is the open item, and it is the only thing that would
+make the numbers a measurement of this repository rather than a report from the
+run.
+
+A number that cannot be traced to a run of this code does not belong in the
+report, and neither does one whose provenance is left unnamed. These four rows are
+traceable to the run folder above; if any of them is ever quoted without that
+sentence, it becomes a figure nobody can check.
 
 ### 12a. Severity and priority are two numbers, on purpose
 
@@ -660,7 +675,9 @@ What has been demonstrated:
 
 What has not been demonstrated and must be measured by you:
 
-- Real detection accuracy on RDD2022 (*[your result]*).
+- Re-measurement of the detection accuracy inside this repository. The figures in
+  section 12 are the Kaggle run's own evaluation of the shipped checkpoint, not a
+  run of `eval/evaluate.py` here, which has only been run on synthetic data.
 - Behaviour on Egyptian road imagery, which RDD2022 does not represent well; the
   dataset is dominated by Japanese roads.
 - The live camera frame rate on real hardware.

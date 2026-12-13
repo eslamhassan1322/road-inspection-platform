@@ -1176,12 +1176,12 @@ exists for it.
 
 ## What is left for you
 
-1. Download an RDD2022 copy that still has its XML annotations and run
-   `python data/build_dataset.py`.
-2. Run `python train/train_yolo.py --config configs/kaggle.yaml` on Kaggle.
-3. Run `python eval/evaluate.py` on the test split and paste
-   `eval/results/metrics_table.md` into your report.
-4. Copy the numbers from your run into `docs/ACADEMIC.md` where it says
-   *[your result]*.
-5. Try the live camera on your own machine and record the real frame rate.
-6. Justify video analysis to the committee, or remove the page.
+1. ~~Download RDD2022 and build the dataset; run the training on Kaggle.~~ Done:
+   the run trained for 30 epochs on a Tesla T4 and every file it produced is
+   committed at `runs/rdd2022_yolov8s_30ep/`, with its checkpoint at
+   `weights/best.pt` and its own test-split evaluation in
+   `eval/results/metrics.json`.
+2. Run `python eval/evaluate.py` on the test split with that checkpoint, so the
+   accuracy is measured in this repository and not only reported by the run.
+3. Try the live camera on your own machine and record the real frame rate.
+4. Justify video analysis to the committee, or remove the page.
