@@ -25,6 +25,15 @@ REASONS = {
     "unsupported": "its class is not supported by the trained model",
 }
 
+# The same three conditions, short enough to read in a table cell. A column that truncates its
+# own reason to "its class" has told a reader nothing, so the table uses these and the full
+# sentences stay for reports.
+SHORT_REASONS = {
+    "low_band": "band is Low",
+    "quality": "quality gate failed",
+    "unsupported": "class not supported",
+}
+
 
 def review_state(
     detection: dict,
@@ -54,4 +63,5 @@ def review_state(
         "reason_keys": fired,
         "label": "needs review" if fired else "no review needed",
         "why": "; ".join(REASONS[name] for name in fired),
+        "why_short": "; ".join(SHORT_REASONS[name] for name in fired),
     }

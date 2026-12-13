@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import io
 import json
+from html import escape
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -199,6 +200,62 @@ def _record_thresholds(record: dict) -> dict:
     return settings.thresholds()
 
 
+def render_detections_table(
+    detections: list[dict],
+    thresholds: dict | None = None,
+    quality_status: str | None = None,
+) -> None:
+    """Draw the detection table so that it never clips, at any window width.
+
+    A nine-column grid in a half-width column cut off the box coordinates and the reason, which
+    are the two things the table exists to show. Streamlit's grid shrinks its columns to the
+    space it is given instead of scrolling, so this draws an ordinary table inside a container
+    that scrolls sideways when it has to. Every column stays readable at any width, and nothing
+    is dropped to make it fit.
+    """
+    frame = detections_to_dataframe(detections, thresholds=thresholds, quality_status=quality_status)
+    if frame.empty:
+        st.info("This record has no detections stored.")
+        return
+    head = "".join(f"<th>{escape(str(column))}</th>" for column in frame.columns)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in row) + "</tr>"
+        for row in frame.itertuples(index=False)
+    )
+    st.markdown(
+        "<div style='overflow-x:auto; border:1px solid #d6dee8; border-radius:6px;'>"
+        "<table style='border-collapse:collapse; width:100%; font-size:0.86rem;'>"
+        f"<thead><tr style='background:#eef2f7; text-align:left;'>{head}</tr></thead>"
+        f"<tbody>{body}</tbody></table></div>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        "<style>"
+        "[data-testid='stMarkdownContainer'] table td, [data-testid='stMarkdownContainer'] table th "
+        "{ padding:6px 10px; border-bottom:1px solid #e6ebf1; white-space:nowrap; }"
+        "</style>",
+        unsafe_allow_html=True,
+    )
+
+
+def detections_column_config() -> dict:
+    """Column widths for the detection table, so the reason and the box are readable.
+
+    The table carries nine columns now that the review state is beside the band. Left to size
+    itself, the two columns a reader needs most - the box and the reason - were the two that got
+    clipped, so they are given room and the narrow ones are pinned small.
+    """
+    return {
+        "#": st.column_config.NumberColumn(width="small"),
+        "Class": st.column_config.TextColumn(width="small"),
+        "Description": st.column_config.TextColumn(width="medium"),
+        "Confidence": st.column_config.TextColumn(width="medium"),
+        "Review": st.column_config.TextColumn(width="large"),
+        "Box (x1, y1, x2, y2)": st.column_config.TextColumn(width="medium"),
+        "Area of frame": st.column_config.TextColumn(width="small"),
+    }
+
+
 def detections_to_dataframe(
     detections: list[dict],
     thresholds: dict | None = None,
@@ -219,7 +276,7 @@ def detections_to_dataframe(
     unsupported = current.get("unsupported_classes", ())
     if not detections:
         return pd.DataFrame(
-            columns=["#", "Class", "Description", "Confidence", "Confidence band", "Review", "Why",
+            columns=["#", "Class", "Description", "Confidence", "Review",
                      "Box (x1, y1, x2, y2)", "Area of frame"]
         )
     rows = []
@@ -232,10 +289,13 @@ def detections_to_dataframe(
                 "#": index,
                 "Class": item["class_code"],
                 "Description": class_description(item["class_code"]),
-                "Confidence": f"{float(item['confidence']) * 100:.1f}%",
-                "Confidence band": state["band"],
-                "Review": state["label"],
-                "Why": state["why"] or "-",
+                # Confidence and its band in one cell, and the review state with its reason in
+                # another: seven columns fit where nine did not, and nothing is lost from the
+                # table a reader checks a box against.
+                "Confidence": f"{float(item['confidence']) * 100:.1f}% ({state['band']})",
+                "Review": (
+                    f"{state['label']}: {state['why_short']}" if state["why_short"] else state["label"]
+                ),
                 "Box (x1, y1, x2, y2)": (
                     f"{float(item['x1']):.0f}, {float(item['y1']):.0f}, "
                     f"{float(item['x2']):.0f}, {float(item['y2']):.0f}"
@@ -485,7 +545,11 @@ def render_result(result: dict) -> None:
         thresholds=_bands,
         quality_status="usable" if _quality_ok else "flagged",
     )
-    st.dataframe(table, hide_index=True, width="stretch")
+    render_detections_table(
+        result["detections"],
+        thresholds=_bands,
+        quality_status="usable" if _quality_ok else "flagged",
+    )
     if table.empty:
         st.info("The model found no damage above the confidence threshold in this frame.")
 
@@ -664,14 +728,10 @@ def before_after_section(result: dict) -> None:
                 f'<div class="rip-kv"><span>Defects</span><span>{record["detection_count"]}</span></div>',
                 unsafe_allow_html=True,
             )
-            st.dataframe(
-                detections_to_dataframe(
-                    record["detections"],
-                    thresholds=_record_thresholds(record),
-                    quality_status=record.get("quality_status"),
-                ),
-                hide_index=True,
-                width="stretch",
+            render_detections_table(
+                record["detections"],
+                thresholds=_record_thresholds(record),
+                quality_status=record.get("quality_status"),
             )
 
 
@@ -1688,15 +1748,6 @@ def page_history() -> None:
         else:
             muted("This record kept no image. Images are only stored when the inspector ticks the box, and the "
                   "detections below are the complete stored result.")
-        st.dataframe(
-            detections_to_dataframe(
-                record["detections"],
-                thresholds=_record_thresholds(record),
-                quality_status=record.get("quality_status"),
-            ),
-            hide_index=True,
-            width="stretch",
-        )
     with right:
         severity_badge(record["severity_level"], record["severity_score"])
         st.markdown(
@@ -1735,6 +1786,15 @@ def page_history() -> None:
             mime="text/csv",
             key=f'hist-csv-{record["id"]}',
         )
+
+    # Full width, not in the column beside the image: nine columns of boxes and reasons need the
+    # room, and a table that clips its own reasons is a table nobody can check.
+    st.markdown("##### " + tr("Detections"))
+    render_detections_table(
+        record["detections"],
+        thresholds=_record_thresholds(record),
+        quality_status=record.get("quality_status"),
+    )
 
     st.divider()
     st.markdown("#### " + tr("Delete a record"))
@@ -1980,13 +2040,9 @@ def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -
             st.markdown(f"- {reason}")
         muted("Live frames are not stored. Use Camera snapshot to keep a record of this frame.")
 
-    st.dataframe(
-        detections_to_dataframe(
-            [item.as_dict(image.width, image.height) for item in detections],
-            thresholds=settings.thresholds(),
-        ),
-        hide_index=True,
-        width="stretch",
+    render_detections_table(
+        [item.as_dict(image.width, image.height) for item in detections],
+        thresholds=settings.thresholds(),
     )
 
 

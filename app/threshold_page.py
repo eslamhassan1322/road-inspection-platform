@@ -88,7 +88,7 @@ def _band_settings_section() -> None:
                 {
                     "when": row["changed_at"],
                     "setting": row["key"],
-                    "from": row["from_value"],
+                    "from": row["from_value"] if row["from_value"] is not None else "default",
                     "to": row["to_value"],
                     "by": row["changed_by"],
                 }

@@ -33,6 +33,12 @@ browser: the History page shows the banner and the two new columns, with a D10 a
 **High** because the record was stamped at 0.60/0.40, and the Threshold trade-off page shows the
 current values, the editor and the history with both changes against "Eslam".
 
+**The detection table, fixed.** Nine columns in a half-width column clipped the box coordinates and
+cut the reason to "its class", which are the two things that table exists to show. It is now full
+width and drawn inside a container that scrolls sideways, with confidence and band in one cell and
+the review state with its reason in another. Checked at 1500 px, where every column is visible, and
+at 980 px, where the reasons read in full and the box columns are reached by scrolling.
+
 **Not demonstrated.** The band thresholds are drawn as vertical lines on the same axes as the
 measured curve, but this checkout has no `eval/results/threshold_sweep.json`, so there is no
 curve to draw them on yet.
