@@ -2,6 +2,44 @@
 
 Updated after every major stage. Newest entry first.
 
+## Along the road: where on a segment a record sits (2026-12-13)
+
+The last piece of Phase 1 that is mine: continuous GPS tracking along a segment. A segment
+had a start and an end and nothing else, so "where along the road" was only ever a straight
+line between two fixes, and on a bend that line is short by up to a fifth.
+
+**What exists now.**
+* `segment_points`: a segment's geometry is an ordered list of points. Two points is a
+  straight chord between the ends a person typed; more points is a path, and the projection
+  walks the legs. The projection function took a list of points from the first line of code,
+  so the chord is the degenerate case rather than a second code path.
+* `geo.project_onto_path` returns distance along the path and perpendicular offset, and it
+  refuses more than it places: no coordinate, no recorded accuracy, fewer than two points, a
+  segment with **no stated tolerance**, or an offset larger than the fix's accuracy plus that
+  tolerance. A refused record is never clamped to the nearest end, because that would put it
+  somewhere it was not seen.
+* `road_segments.tolerance_m`: the width a person states for the road. It is required for
+  placement, deliberately: the path points are a definition and cannot supply an accuracy, so
+  a tolerance inferred from the fix would let a poor fix widen the road until it fit.
+* `inspections.along_m` and `offset_m`, written on every save when the projection is trusted,
+  NULL when it is not. The coordinate itself is never moved.
+* The roads page gains a geometry editor (paste `lat, lon` per line, tolerance beside it) and
+  a pass view: the records in along-road order with the segment's own sentence - "3 points,
+  1067 m - a path; tolerance 8 m" or "2 points, 963 m - a straight line between two points" -
+  and the unplaced records listed separately with their reasons, so gaps stay gaps.
+
+**The migration.** Existing two-endpoint segments become their own two points, in order, with
+no coordinate invented. A segment whose endpoints are missing or invalid is kept with no
+geometry, and segments without a stated tolerance are named rather than given one. Run
+against a database with four segments: `2 segment(s) now have a two-point path`, and the
+other two kept and named; a record saved afterwards placed at 481.5 m along with 0 offset.
+
+**Verified.** 432 tests pass, 1 skipped (23 new in `tests/test_along_road.py`): the
+projection against hand-computed values on a path with a bend, every refusal, the migration
+on a legacy database, and the pass view's ordering and gaps. The roads page was driven in
+headless Chrome with three seeded records placed and four refused, and the screenshot shows
+the sentence and the gap table.
+
 ## Never compare across versions silently (2026-12-13)
 
 Section 7 of the specification asks that every inspection preserve the model and dataset

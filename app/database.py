@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app import geo
 from app.config import DB_PATH
 from app.identity import detection_uid
 
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS roads (
 CREATE TABLE IF NOT EXISTS road_segments (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     uid          TEXT,
+    tolerance_m  REAL,
     road_id      INTEGER NOT NULL REFERENCES roads(id) ON DELETE CASCADE,
     label        TEXT NOT NULL,
     start_lat    REAL,
@@ -111,6 +113,22 @@ CREATE TABLE IF NOT EXISTS road_segments (
     created_at   TEXT NOT NULL,
     UNIQUE (road_id, label)
 );
+
+-- A segment's geometry, as an ordered path. Two points is a straight chord between the ends
+-- a person typed; more points is a real path, and every projection walks the legs. Nothing
+-- here is inferred: a point exists because a coordinate was given.
+CREATE TABLE IF NOT EXISTS segment_points (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    segment_id  INTEGER NOT NULL REFERENCES road_segments(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    latitude    REAL NOT NULL,
+    longitude   REAL NOT NULL,
+    accuracy_m  REAL,
+    created_at  TEXT NOT NULL,
+    UNIQUE (segment_id, position)
+);
+
+CREATE INDEX IF NOT EXISTS idx_segment_points_segment ON segment_points(segment_id);
 
 -- Human review. The model's own rows are never rewritten: a reviewer's decision lives
 -- in detection_reviews, and every decision is appended to reviews as an audit row with
@@ -401,6 +419,14 @@ _UID_COLUMNS_ONLY = {
     "detections": "id",
 }
 
+# Columns added to a table other than inspections, with the table they belong to. A
+# segment's tolerance is here rather than in the schema alone so an existing database gets
+# it too; it is deliberately left NULL, because a tolerance a person has not stated is not
+# a tolerance this project may invent.
+_EXTRA_COLUMNS = {
+    "road_segments": [("tolerance_m", "REAL")],
+}
+
 # Columns added after the first version of the schema. They are listed here so
 # an existing inspections.db from an earlier run is upgraded in place instead of
 # failing with "no such column".
@@ -433,6 +459,8 @@ _ADDED_COLUMNS = [
     ("record_uid", "TEXT"),
     ("gps_accuracy_m", "REAL"),
     ("gps_fixed_at", "TEXT"),
+    ("along_m", "REAL"),
+    ("offset_m", "REAL"),
 ]
 
 
@@ -471,6 +499,11 @@ def init_db(db_path: Path | str | None = None) -> None:
             columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
             if "uid" not in columns:
                 pending.append(("uid", "TEXT"))
+        for table, columns_wanted in _EXTRA_COLUMNS.items():
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for column, _type in columns_wanted:
+                if column not in columns:
+                    pending.append((column, _type))
         signature = "|".join(sorted(f"{name}" for name in pending))
         already_applied = bool(pending) and connection.execute(
             "SELECT 1 FROM schema_migrations WHERE name = ?", (signature,)
@@ -521,6 +554,12 @@ def init_db(db_path: Path | str | None = None) -> None:
                 """
             )
 
+        for table, columns_wanted in _EXTRA_COLUMNS.items():
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for column, column_type in columns_wanted:
+                if column not in columns:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
+
         for table, key in _UID_COLUMNS_ONLY.items():
             columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
             if "uid" not in columns:
@@ -543,12 +582,215 @@ def init_db(db_path: Path | str | None = None) -> None:
                     "UPDATE inspections SET severity_reasons = ? WHERE id = ?", ("".join(parts), row["id"])
                 )
 
+        _migrate_segment_points(connection)
+
         # The location-keyed register is superseded. Its rows are copied into the new
         # register once, mapped to the new statuses, and the old table is kept under a
         # legacy name: nothing is dropped, and the history stays readable.
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         if "defects" in tables:
             _migrate_legacy_defects(connection)
+
+
+def segment_points(segment_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """The ordered geometry of one segment, as the projection expects it."""
+    with connect(db_path) as connection:
+        return _segment_points(connection, segment_id)
+
+
+def _segment_points(connection, segment_id: int) -> list[dict]:
+    return [
+        dict(row)
+        for row in connection.execute(
+            "SELECT position, latitude, longitude, accuracy_m FROM segment_points "
+            "WHERE segment_id = ? ORDER BY position",
+            (int(segment_id),),
+        ).fetchall()
+    ]
+
+
+def add_segment_points(
+    segment_id: int,
+    points: list[tuple[float, float]],
+    accuracy_m: float | None = None,
+    replace: bool = True,
+    db_path: Path | str | None = None,
+) -> int:
+    """Store a segment's path: an ordered list of (latitude, longitude) pairs.
+
+    Replacing is the default because a path is edited as a whole: a person pastes the
+    coordinates they have and that is the geometry. Coordinates are validated here, so a
+    point outside the valid range never reaches the table.
+    """
+    clean = []
+    for latitude, longitude in points:
+        if not geo.valid_coordinate(latitude, longitude):
+            raise ValueError(f"{latitude}, {longitude} is not a valid coordinate.")
+        clean.append((float(latitude), float(longitude)))
+    if len(clean) < 2:
+        raise ValueError("A segment's path needs at least two points.")
+    with connect(db_path) as connection:
+        if replace:
+            connection.execute("DELETE FROM segment_points WHERE segment_id = ?", (int(segment_id),))
+        base = connection.execute(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM segment_points WHERE segment_id = ?", (int(segment_id),)
+        ).fetchone()[0]
+        now = _now()
+        for offset, (latitude, longitude) in enumerate(clean):
+            connection.execute(
+                "INSERT INTO segment_points (segment_id, position, latitude, longitude, accuracy_m, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (int(segment_id), base + offset, latitude, longitude, accuracy_m, now),
+            )
+    return len(clean)
+
+
+def segment_pass(segment_id: int, db_path: Path | str | None = None) -> dict:
+    """One segment's records in along-road order, and the ones that could not be placed.
+
+    The order is a projection onto the segment's own points, not the order they were driven
+    in: a record with no trusted position is not sorted by a guess, it is listed separately
+    with the reason, so a reader can see the gaps rather than a smooth list that hides them.
+    """
+    with connect(db_path) as connection:
+        segment = connection.execute(
+            "SELECT s.*, r.name AS road_name FROM road_segments s JOIN roads r ON r.id = s.road_id WHERE s.id = ?",
+            (int(segment_id),),
+        ).fetchone()
+        if segment is None:
+            raise ValueError(f"No segment with id {segment_id}.")
+        points = _segment_points(connection, int(segment_id))
+        rows = connection.execute(
+            "SELECT id, report_reference, created_at, severity_level, severity_score, along_m, offset_m, "
+                   "latitude, longitude, gps_accuracy_m, detection_count "
+            "FROM inspections WHERE segment_id = ? ORDER BY (along_m IS NULL), along_m, created_at",
+            (int(segment_id),),
+        ).fetchall()
+    placed = [dict(row) for row in rows if row["along_m"] is not None]
+    unplaced = []
+    for row in rows:
+        if row["along_m"] is not None:
+            continue
+        if row["latitude"] is None or row["longitude"] is None:
+            reason = "no coordinate on this record"
+        elif row["gps_accuracy_m"] is None:
+            reason = "no recorded accuracy, so the offset cannot be judged"
+        elif len(points) < 2:
+            reason = "this segment has no geometry yet"
+        elif segment["tolerance_m"] is None:
+            reason = "this segment has no stated tolerance"
+        else:
+            reason = "off the road by more than its accuracy and tolerance justify"
+        unplaced.append({**dict(row), "reason": reason})
+    return {
+        "segment": dict(segment),
+        "points": len(points),
+        "length_m": geo.path_length_m(points),
+        "tolerance_m": segment["tolerance_m"],
+        "placed": placed,
+        "unplaced": unplaced,
+    }
+
+
+def segment_tolerance(segment_id: int, db_path: Path | str | None = None) -> float | None:
+    """The tolerance a person stated for this segment, or None if they have not."""
+    with connect(db_path) as connection:
+        row = connection.execute("SELECT tolerance_m FROM road_segments WHERE id = ?", (int(segment_id),)).fetchone()
+    return None if row is None else row["tolerance_m"]
+
+
+def set_segment_tolerance(segment_id: int, tolerance_m: float | None, db_path: Path | str | None = None) -> None:
+    """State how wide this road is. A negative or absurd tolerance is refused."""
+    if tolerance_m is not None:
+        tolerance_m = float(tolerance_m)
+        if tolerance_m < 0 or tolerance_m > 500:
+            raise ValueError("A segment tolerance is a width in metres, between 0 and 500.")
+    with connect(db_path) as connection:
+        cursor = connection.execute(
+            "UPDATE road_segments SET tolerance_m = ? WHERE id = ?", (tolerance_m, int(segment_id))
+        )
+        if cursor.rowcount == 0:
+            raise ValueError(f"No segment with id {segment_id}.")
+
+
+def place_on_segment(inspection_id: int, db_path: Path | str | None = None) -> dict:
+    """Project one stored record onto its segment and keep the result, or keep nothing.
+
+    Called after every save, so no code path can store a record attached to a segment
+    without asking where along it the record sits. When the projection refuses, both
+    columns stay NULL and the reason is returned for the interface to show.
+    """
+    with connect(db_path) as connection:
+        row = connection.execute(
+            "SELECT id, segment_id, latitude, longitude, gps_accuracy_m FROM inspections WHERE id = ?",
+            (int(inspection_id),),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"No inspection with id {inspection_id}.")
+        if row["segment_id"] is None:
+            return {"placed": False, "reason": "no segment on this record"}
+        points = _segment_points(connection, row["segment_id"])
+        tolerance = connection.execute(
+            "SELECT tolerance_m FROM road_segments WHERE id = ?", (row["segment_id"],)
+        ).fetchone()["tolerance_m"]
+        placed = geo.project_onto_path(row["latitude"], row["longitude"], row["gps_accuracy_m"], points, tolerance)
+        if placed["placed"]:
+            connection.execute(
+                "UPDATE inspections SET along_m = ?, offset_m = ? WHERE id = ?",
+                (placed["along_m"], placed["offset_m"], int(inspection_id)),
+            )
+        else:
+            connection.execute("UPDATE inspections SET along_m = NULL, offset_m = NULL WHERE id = ?", (int(inspection_id),))
+        return placed
+
+
+def _migrate_segment_points(connection) -> dict:
+    """Give every segment that has two endpoints a two-point path, once.
+
+    A segment created before paths existed has a start and an end and nothing else. Those
+    two coordinates become its first and last point, which is exactly the geometry it had -
+    a chord - so nothing changes meaning. A segment whose endpoints are missing or invalid
+    is **kept**, not dropped: it simply has no geometry yet, and the report says which ones
+    so a person can fill them in.
+    """
+    segments = connection.execute(
+        "SELECT id, label, start_lat, start_lon, end_lat, end_lon FROM road_segments ORDER BY id"
+    ).fetchall()
+    converted, without_geometry = 0, []
+    for segment in segments:
+        existing = connection.execute(
+            "SELECT COUNT(*) FROM segment_points WHERE segment_id = ?", (segment["id"],)
+        ).fetchone()[0]
+        if existing:
+            continue
+        corners = [(segment["start_lat"], segment["start_lon"]), (segment["end_lat"], segment["end_lon"])]
+        if all(geo.valid_coordinate(lat, lon) for lat, lon in corners):
+            now = _now()
+            for position, (latitude, longitude) in enumerate(corners):
+                connection.execute(
+                    "INSERT INTO segment_points (segment_id, position, latitude, longitude, accuracy_m, created_at) "
+                    "VALUES (?, ?, ?, ?, NULL, ?)",
+                    (segment["id"], position, float(latitude), float(longitude), now),
+                )
+            converted += 1
+        else:
+            without_geometry.append(f'{segment["id"]}: {segment["label"]}')
+    # Printed only when something actually changed: a message on every start is noise, and
+    # a segment that still has no geometry is shown on the roads page instead, where a
+    # person can do something about it.
+    without_tolerance = [
+        f'{row["id"]}: {row["label"]}'
+        for row in connection.execute("SELECT id, label, tolerance_m FROM road_segments ORDER BY id").fetchall()
+        if row["tolerance_m"] is None
+    ]
+    if converted:
+        print(f"segment geometry: {converted} segment(s) now have a two-point path")
+    if without_tolerance:
+        print(
+            f"segment tolerance: {len(without_tolerance)} segment(s) have no stated tolerance, so no record can be "
+            f"placed on them until one is given ({', '.join(without_tolerance)})"
+        )
+    return {"converted": converted, "without_geometry": without_geometry, "without_tolerance": without_tolerance}
 
 
 def _migrate_legacy_defects(connection) -> int:
@@ -735,6 +977,9 @@ def save_inspection(
     # pothole a second identity on this machine.
     if build_defects:
         update_defect_register(inspection_id, db_path=db_path)
+    # Where along the segment this record sits, if the segment has geometry and the fix has
+    # an accuracy to judge it with. A refusal leaves both columns NULL.
+    place_on_segment(inspection_id, db_path=db_path)
     return inspection_id
 
 

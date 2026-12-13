@@ -21,6 +21,8 @@ Two rules drive the design:
 
 from __future__ import annotations
 
+import math
+
 import re
 from datetime import datetime, timezone
 
@@ -378,3 +380,113 @@ def allowed_match_distance_m(accuracy_a: float | None, accuracy_b: float | None)
     if first <= 0 or second <= 0:
         return None
     return first + second
+
+
+# ---------------------------------------------------------------------------
+# along a road: projecting a fix onto the segment's own path
+# ---------------------------------------------------------------------------
+
+def _local_xy(latitude: float, longitude: float, origin_lat: float, origin_lon: float) -> tuple[float, float]:
+    """Metres east and north of an origin, near enough over a single segment.
+
+    An equirectangular frame is accurate to well under a metre over a few kilometres, which
+    is the length of road a segment describes. It is used instead of spherical geometry
+    because projecting onto a polyline is a planar operation.
+    """
+    x = math.radians(longitude - origin_lon) * math.cos(math.radians(origin_lat)) * EARTH_RADIUS_M
+    y = math.radians(latitude - origin_lat) * EARTH_RADIUS_M
+    return x, y
+
+
+def path_length_m(points: list[dict]) -> float | None:
+    """The length of a path through the given points, or None if it has fewer than two."""
+    usable = [point for point in points if point.get("latitude") is not None and point.get("longitude") is not None]
+    if len(usable) < 2:
+        return None
+    origin_lat, origin_lon = usable[0]["latitude"], usable[0]["longitude"]
+    total = 0.0
+    for first, second in zip(usable, usable[1:]):
+        ax, ay = _local_xy(first["latitude"], first["longitude"], origin_lat, origin_lon)
+        bx, by = _local_xy(second["latitude"], second["longitude"], origin_lat, origin_lon)
+        total += math.hypot(bx - ax, by - ay)
+    return total
+
+
+def project_onto_path(
+    latitude: float | None,
+    longitude: float | None,
+    accuracy_m: float | None,
+    points: list[dict],
+    tolerance_m: float | None,
+) -> dict:
+    """Where a fix sits along a road segment, or why it cannot be placed.
+
+    ``points`` is an ordered list of ``{"latitude", "longitude", "accuracy_m"}`` - the
+    segment's own geometry, a chord when it has two points and a real path when it has
+    more. The answer is distance along the path from its first point, and the
+    perpendicular offset from the nearest leg.
+
+    The refusals are the point of this function, because a placed record claims the
+    position is known:
+
+    * no fix, or no recorded accuracy, means no position - the same rule the rest of the
+      project keeps, since a number without an accuracy cannot be judged;
+    * fewer than two usable points means the segment has no geometry yet;
+    * a segment with no **stated tolerance** places nothing. The tolerance is a person saying
+      how wide this road is, which is a claim somebody can check; inferring one from the
+      fix's own accuracy would let a poor fix widen the road until it fits;
+    * an offset larger than the fix's accuracy plus that stated tolerance means the fix is
+      not on this road, and it is not placed rather than being clamped to the nearest end,
+      which would put a record somewhere it was not seen.
+
+    The return value always says which happened: ``placed``, a ``reason`` when it did not,
+    and the ``allowed_m`` that was used, so the interface can show the number instead of
+    the decision alone.
+    """
+    if latitude is None or longitude is None:
+        return {"placed": False, "reason": "no coordinate on this record", "along_m": None,
+                "offset_m": None, "allowed_m": None, "leg": None}
+    if accuracy_m is None:
+        return {"placed": False, "reason": "no recorded accuracy, so the offset cannot be judged",
+                "along_m": None, "offset_m": None, "allowed_m": None, "leg": None}
+    usable = [point for point in points if point.get("latitude") is not None and point.get("longitude") is not None]
+    if len(usable) < 2:
+        return {"placed": False, "reason": "this segment has no geometry yet", "along_m": None,
+                "offset_m": None, "allowed_m": None, "leg": None}
+    if tolerance_m is None:
+        return {"placed": False, "reason": "this segment has no stated tolerance", "along_m": None,
+                "offset_m": None, "allowed_m": None, "leg": None}
+
+    origin_lat, origin_lon = usable[0]["latitude"], usable[0]["longitude"]
+    px, py = _local_xy(latitude, longitude, origin_lat, origin_lon)
+
+    best = None
+    travelled = 0.0
+    for index, (first, second) in enumerate(zip(usable, usable[1:])):
+        ax, ay = _local_xy(first["latitude"], first["longitude"], origin_lat, origin_lon)
+        bx, by = _local_xy(second["latitude"], second["longitude"], origin_lat, origin_lon)
+        vx, vy = bx - ax, by - ay
+        length_sq = vx * vx + vy * vy
+        leg_length = math.sqrt(length_sq)
+        if leg_length == 0:
+            continue
+        t = ((px - ax) * vx + (py - ay) * vy) / length_sq
+        t = max(0.0, min(1.0, t))
+        projx, projy = ax + t * vx, ay + t * vy
+        offset = math.hypot(px - projx, py - projy)
+        candidate = {"along_m": travelled + t * leg_length, "offset_m": offset, "leg": index}
+        if best is None or candidate["offset_m"] < best["offset_m"]:
+            best = candidate
+        travelled += leg_length
+
+    if best is None:
+        return {"placed": False, "reason": "this segment's points are all in one place", "along_m": None,
+                "offset_m": None, "allowed_m": None, "leg": None}
+
+    allowed = float(accuracy_m) + float(tolerance_m)
+    if best["offset_m"] > allowed:
+        return {"placed": False,
+                "reason": f"{best['offset_m']:.0f} m from the road, more than the {allowed:.0f} m the accuracies justify",
+                "along_m": None, "offset_m": best["offset_m"], "allowed_m": allowed, "leg": best["leg"]}
+    return {"placed": True, "reason": "", "along_m": round(best["along_m"], 1),
+            "offset_m": round(best["offset_m"], 1), "allowed_m": round(allowed, 1), "leg": best["leg"]}

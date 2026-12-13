@@ -582,6 +582,33 @@ recorded accuracies, no floor, no default) and a person decides.
 transport: a bundle is a file a person moves. It is a merge whose every decision is either
 a fact with an identity or a disagreement with a name attached.
 
+## 13l. Along the road: a projection, and what it is not
+
+A record's position on a road used to be two coordinates and nothing else, so the distance
+between two sightings was a straight line between two fixes. On a bend that line is short -
+a right-angled bend costs more than a fifth of the length - and the same line decided whether
+a fix belonged to the road at all.
+
+A segment now carries a **path**: an ordered list of points, two of them being the chord a
+person typed and more being the road itself. A record is projected onto that path and stored
+with the distance along it and its offset from it. The projection is planar, in a local
+equatorial frame, which is accurate to well under a metre over the kilometres a segment
+covers.
+
+What the number is not: **it is not the distance driven.** It is the distance along the
+coordinates given, so a road that bends between two entered points is measured as the chord
+between them, and the page says which case a segment is - "2 points, 963 m - a straight line
+between two points" or "3 points, 1067 m - a path". The interface states it above the table,
+not in a footnote, because the number looks the same either way.
+
+The refusals are the substance. A record is placed only when it has a coordinate, a recorded
+accuracy, a segment with at least two points, a segment with a **stated tolerance**, and an
+offset within its own accuracy plus that tolerance. The tolerance is a person saying how wide
+the road is; it is required rather than inferred, because inferring it from the fix would let
+a poor fix widen the road until it fit. A refused record keeps NULL in both columns and is
+listed in the pass view with the reason, so a gap in a survey is visible as a gap instead of
+being sorted into a position it does not have.
+
 ## 14. Results and Discussion
 
 What has been demonstrated:
@@ -663,7 +690,12 @@ What has not been demonstrated and must be measured by you:
     moves between machines, and a disagreement is resolved by a person, not by the merge.
     There is no network sync, no peer discovery, and no merge of two defect identities
     without confirmation.
-14. **Not a substitute for professional assessment.** The platform supports
+14. **Along-road distance is a projection onto the coordinates a person entered**, not a
+    driven path: a segment with two points is a chord, and a bend between them shortens every
+    distance measured along it. The pass view names the case per segment. A record is placed
+    only when its offset is within its own accuracy plus the segment's stated tolerance, and
+    a segment without a stated tolerance places nothing.
+15. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work
