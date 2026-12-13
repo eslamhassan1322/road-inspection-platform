@@ -27,6 +27,8 @@ Repaired. "Open" for the dashboard means the first three.
 
 from __future__ import annotations
 
+import json
+
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -350,6 +352,14 @@ def proposals_for_inspection(
         inspection = connection.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
         if inspection is None or inspection["latitude"] is None:
             return []
+        decided = set()
+        for row in connection.execute(
+            "SELECT new_defect_id, candidate_id FROM defect_proposal_decisions"
+        ).fetchall():
+            # A proposal is a pair, not a direction: the same two defects must not come
+            # back the other way round after somebody has judged them.
+            decided.add((int(row["new_defect_id"]), int(row["candidate_id"])))
+            decided.add((int(row["candidate_id"]), int(row["new_defect_id"])))
         created = connection.execute(
             """
             SELECT d.id AS defect_id FROM defect_visits v
@@ -365,6 +375,8 @@ def proposals_for_inspection(
             defect = connection.execute("SELECT * FROM defect_register WHERE id = ?", (row["defect_id"],)).fetchone()
             for candidate in _candidates(connection, defect["class_code"], inspection["latitude"], inspection["longitude"]):
                 if candidate["id"] == defect["id"]:
+                    continue
+                if (int(defect["id"]), int(candidate["id"])) in decided:
                     continue
                 proposals.append(
                     {
@@ -382,6 +394,197 @@ def proposals_for_inspection(
                     }
                 )
         return proposals
+
+
+def open_proposals(limit: int = 25, inspections: int = 40, db_path=None) -> list[dict]:
+    """Proposed matches a person has not judged yet, newest inspection first.
+
+    A proposal exists because the recorded accuracies could not separate two defects. It
+    is not a match: nothing is linked until somebody says so, and the answer is kept.
+    """
+    with _connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT id, report_reference, created_at FROM inspections ORDER BY id DESC LIMIT ?", (int(inspections),)
+        ).fetchall()
+    found: list[dict] = []
+    seen: set[frozenset[int]] = set()
+    for row in rows:
+        for proposal in proposals_for_inspection(int(row["id"]), db_path=db_path):
+            pair = frozenset({int(proposal["new_defect_id"]), int(proposal["candidate_id"])})
+            if pair in seen:
+                # The same two defects can be proposed from either side. A person should
+                # see the pair once, not once per direction.
+                continue
+            seen.add(pair)
+            proposal["inspection_id"] = int(row["id"])
+            proposal["inspection_reference"] = row["report_reference"]
+            proposal["inspection_created_at"] = row["created_at"]
+            found.append(proposal)
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def record_proposal_decision(
+    new_defect_id: int,
+    candidate_id: int,
+    decision: str,
+    decided_by: str,
+    note: str | None = None,
+    db_path=None,
+) -> dict:
+    """Record what a person decided about one proposed match, and act on it.
+
+    ``same`` merges the new defect into the candidate through the existing merge path, so
+    the visits move and both defects keep an append-only event saying who decided it.
+    ``different`` records the refusal and changes nothing else. Either way the pair is
+    never proposed again.
+    """
+    if decision not in {"same", "different"}:
+        raise ValueError("A proposal decision is 'same' or 'different'.")
+    who = (decided_by or "").strip()
+    if not who:
+        raise ValueError("A proposal decision needs a name: an unnamed decision cannot be audited.")
+    if decision == "same" and not (note or "").strip():
+        raise ValueError("Saying two defects are the same needs a note saying what was seen.")
+    with _connect(db_path) as connection:
+        already = connection.execute(
+            "SELECT decision FROM defect_proposal_decisions "
+            "WHERE (new_defect_id = ? AND candidate_id = ?) OR (new_defect_id = ? AND candidate_id = ?)",
+            (int(new_defect_id), int(candidate_id), int(candidate_id), int(new_defect_id)),
+        ).fetchone()
+        if already is not None:
+            raise ValueError(f"This pair was already decided: {already['decision']}.")
+        new_defect = connection.execute(
+            "SELECT * FROM defect_register WHERE id = ?", (int(new_defect_id),)
+        ).fetchone()
+        candidate = connection.execute(
+            "SELECT * FROM defect_register WHERE id = ?", (int(candidate_id),)
+        ).fetchone()
+        if new_defect is None or candidate is None:
+            raise ValueError("Both defects have to exist for a proposal to be decided.")
+
+    result: dict = {"new_defect_id": int(new_defect_id), "candidate_id": int(candidate_id), "decision": decision}
+    if decision == "same":
+        merged = merge_defects(
+            keep_id=int(candidate_id),
+            merge_id=int(new_defect_id),
+            merged_by=who,
+            note=note,
+            db_path=db_path,
+        )
+        result["merge"] = merged
+        # The surviving defect has now been seen in a later inspection, which is what
+        # "Existing" means. A person's "Under Review" is not undone by this.
+        kept = get_defect(int(candidate_id), db_path=db_path) or {}
+        if kept.get("status") == "New":
+            set_status(
+                int(candidate_id),
+                "Existing",
+                changed_by=who,
+                note=f"seen again: the match was accepted from a proposal ({note.strip()})",
+                db_path=db_path,
+            )
+        inspection_id = new_defect["anchor_inspection_id"]
+        if inspection_id is not None:
+            with _connect(db_path) as connection:
+                inspection = connection.execute(
+                    "SELECT * FROM inspections WHERE id = ?", (int(inspection_id),)
+                ).fetchone()
+                if inspection is not None:
+                    connection.execute(
+                        """
+                        UPDATE defect_register
+                           SET last_seen_at = ?, last_inspection_id = ?,
+                               severity_level = ?, severity_score = ?, priority_score = ?
+                         WHERE id = ?
+                        """,
+                        (
+                            inspection["created_at"],
+                            int(inspection_id),
+                            inspection["severity_level"],
+                            inspection["severity_score"],
+                            inspection["priority_score"],
+                            int(candidate_id),
+                        ),
+                    )
+
+    with _connect(db_path) as connection:
+        connection.execute(
+            "INSERT INTO defect_proposal_decisions (new_defect_id, candidate_id, decision, decided_at, decided_by, note) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (int(new_defect_id), int(candidate_id), decision, _now(), who, note),
+        )
+    return result
+
+
+def proposal_decisions(limit: int = 50, db_path=None) -> list[dict]:
+    """Every decision a person has made about a proposed match, newest first."""
+    with _connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM defect_proposal_decisions ORDER BY id DESC LIMIT ?", (int(limit),)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def visits_with_evidence(defect_id: int, db_path=None) -> list[dict]:
+    """Each visit with the confidence band and review state of the detection behind it.
+
+    The band is read with the thresholds that record was analysed under, because a stored
+    band belongs to those thresholds and not to today's. This adds no status, severity or
+    priority of its own: it only says how strong the evidence for a visit was.
+    """
+    from app import database, review_state, settings, severity
+
+    visits = visits_for(defect_id, db_path=db_path)
+    defect = get_defect(defect_id, db_path=db_path) or {}
+    class_code = (defect.get("class_code") or "").upper()
+    try:
+        current = settings.thresholds(db_path=db_path)
+    except Exception:  # a settings row that cannot be read must not break the register
+        current = {}
+    unsupported = tuple(current.get("unsupported_classes") or ())
+    out: list[dict] = []
+    for visit in visits:
+        inspection = database.get_inspection(int(visit["inspection_id"]), db_path=db_path) or {}
+        high, medium, source = None, None, "the shipped defaults"
+        stamped = inspection.get("bands_json")
+        if stamped:
+            try:
+                payload = json.loads(stamped)
+                high, medium = payload.get("high"), payload.get("medium")
+                source = "the thresholds stamped on the record"
+            except ValueError:
+                high, medium, source = None, None, "the shipped defaults"
+        if high is None or medium is None:
+            high = current.get("high")
+            medium = current.get("medium")
+        detections = [
+            item for item in (inspection.get("detections") or [])
+            if (item.get("class_code") or "").upper() == class_code
+        ]
+        best = max(detections, key=lambda item: float(item.get("confidence") or 0.0)) if detections else None
+        row = dict(visit)
+        row["band_thresholds"] = {"high": high, "medium": medium, "source": source}
+        if best is None:
+            row["confidence"] = None
+            row["band"] = None
+            row["review_label"] = "no detection of this class on the record"
+            row["review_reasons"] = []
+        else:
+            state = review_state.review_state(
+                best,
+                quality_status=inspection.get("quality_status"),
+                unsupported_classes=unsupported,
+                thresholds={"high": high, "medium": medium},
+            )
+            row["confidence"] = float(best.get("confidence") or 0.0)
+            row["band"] = state["band"]
+            row["review_label"] = state["label"]
+            row["review_reasons"] = list(state.get("reason_keys") or [])
+            row["review_short"] = state.get("why_short") or ""
+        out.append(row)
+    return out
 
 
 def link_manually(

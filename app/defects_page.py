@@ -85,7 +85,7 @@ def _detail(defect_id: int) -> None:
         )
     )
 
-    visits = database.defect_visits(defect_id)
+    visits = defects.visits_with_evidence(defect_id)
     st.markdown("##### Visits")
     if visits:
         st.dataframe(
@@ -101,6 +101,11 @@ def _detail(defect_id: int) -> None:
                         }.get(row["match_kind"], row["match_kind"]),
                         "Distance from anchor (m)": row["distance_m"] if row["distance_m"] is not None else "",
                         "Accuracy then (m)": row["accuracy_m"] if row["accuracy_m"] is not None else "not recorded",
+                        "Confidence": (
+                            f"{row['confidence'] * 100:.1f}% ({row['band']})"
+                            if row.get("band") else "no detection of this class"
+                        ),
+                        "Review state": row.get("review_short") or row.get("review_label") or "",
                         "Note": row["note"] or "",
                     }
                     for row in visits
@@ -136,6 +141,20 @@ def _detail(defect_id: int) -> None:
     else:
         st.info("No history rows for this defect.")
 
+    newest = visits[-1] if visits else None
+    if newest is not None:
+        if newest.get("band"):
+            evidence = f"{newest['band']} band ({newest['confidence'] * 100:.1f}%)"
+            if newest.get("review_short"):
+                evidence += f", {newest['review_short']}"
+            evidence += f" in inspection {newest['inspection_id']}"
+        else:
+            evidence = (
+                f"no detection of this class on inspection {newest['inspection_id']}, so the visit rests on the "
+                "record rather than on a box"
+            )
+        st.caption(f"**Newest evidence:** {evidence}.")
+
     st.markdown("##### What you can do")
     left, middle = st.columns(2)
     with left:
@@ -168,6 +187,123 @@ def _detail(defect_id: int) -> None:
                 st.success("Repair confirmed, with its evidence.")
                 st.rerun()
         st.caption("Both a note and evidence are required. A defect that stops being seen is only potentially repaired.")
+
+
+def _proposals() -> None:
+    """Pairs of defects the accuracies could not separate, waiting for a person's decision."""
+    st.markdown("#### Proposed matches")
+    st.caption(
+        "A proposal is a pair of defects of the same class whose distance is inside the proposal radius but not "
+        "inside what the two recorded accuracies justify. The system does not choose between them: a person does, "
+        "and the answer is kept here so the same pair is never put in front of somebody twice."
+    )
+    rows = defects.open_proposals(limit=10)
+    if rows:
+        reviewer = st.text_input(
+            "Your name", key="proposal-reviewer", placeholder="e.g. Eslam",
+            help="A decision is recorded with the name of the person who made it.",
+        )
+        for proposal in rows:
+            new_id = int(proposal["new_defect_id"])
+            candidate_id = int(proposal["candidate_id"])
+            with st.expander(
+                f"{proposal['class_code']} - defect {new_id} (inspection {proposal['inspection_reference']}) "
+                f"against defect {candidate_id}",
+                expanded=False,
+            ):
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {"": "new defect", "value": f"#{new_id}, first seen {proposal['inspection_created_at']}"},
+                            {
+                                "": "candidate",
+                                "value": (
+                                    f"#{candidate_id}, {proposal['candidate_status']}, "
+                                    f"first seen {proposal['candidate_first_seen']}"
+                                ),
+                            },
+                            {
+                                "": "measured distance",
+                                "value": (
+                                    f"{proposal['distance_m']:.0f} m"
+                                    if proposal.get("distance_m") is not None else "not recorded"
+                                ),
+                            },
+                            {
+                                "": "distance the accuracies justify",
+                                # None means one of the two accuracies is missing, and the rule then
+                                # justifies no distance at all: say that rather than print a zero.
+                                "value": (
+                                    f"{proposal['allowed_m']:.0f} m"
+                                    if proposal.get("allowed_m") is not None
+                                    else "nothing: an accuracy is not recorded, so no distance is justified"
+                                ),
+                            },
+                            {
+                                "": "accuracies",
+                                "value": (
+                                    (
+                                        f"{proposal['candidate_accuracy_m']:.0f} m"
+                                        if proposal.get("candidate_accuracy_m") is not None else "not recorded"
+                                    )
+                                    + " (candidate) and "
+                                    + (
+                                        f"{proposal['new_accuracy_m']:.0f} m"
+                                        if proposal.get("new_accuracy_m") is not None else "not recorded"
+                                    )
+                                    + " (new)"
+                                ),
+                            },
+                        ]
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                )
+                note = st.text_input(
+                    "What did you see?", key=f"proposal-note-{new_id}-{candidate_id}",
+                    help="Required when you say the two are the same defect; optional when they are different.",
+                )
+                left, right = st.columns(2)
+                if left.button("Same defect", key=f"proposal-same-{new_id}-{candidate_id}"):
+                    try:
+                        defects.record_proposal_decision(new_id, candidate_id, "same", reviewer, note=note)
+                    except ValueError as error:
+                        st.error(str(error))
+                    else:
+                        st.success(f"Defect {new_id} was merged into {candidate_id}, with your name on the decision.")
+                        st.rerun()
+                if right.button("Different defects", key=f"proposal-diff-{new_id}-{candidate_id}"):
+                    try:
+                        defects.record_proposal_decision(new_id, candidate_id, "different", reviewer, note=note or None)
+                    except ValueError as error:
+                        st.error(str(error))
+                    else:
+                        st.success(f"Recorded as two defects. This pair will not be proposed again.")
+                        st.rerun()
+    else:
+        st.info("No proposal is waiting for a decision.")
+
+    decided = defects.proposal_decisions(limit=20)
+    if decided:
+        st.markdown("##### Decisions already made (append-only)")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "When": row["decided_at"],
+                        "New defect": row["new_defect_id"],
+                        "Candidate": row["candidate_id"],
+                        "Decision": "same defect" if row["decision"] == "same" else "different defects",
+                        "By": row["decided_by"],
+                        "Note": row["note"] or "",
+                    }
+                    for row in decided
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+        st.caption("These rows cannot be edited or deleted: the database refuses it.")
 
 
 def _manual_link() -> None:
@@ -237,6 +373,9 @@ def render() -> None:
         "inspection, so the register has no way to tell the two apart."
     )
     _counts_row()
+    st.divider()
+
+    _proposals()
     st.divider()
 
     st.markdown("#### All defects")

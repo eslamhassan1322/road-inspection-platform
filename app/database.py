@@ -268,6 +268,33 @@ CREATE TABLE IF NOT EXISTS defect_events (
 
 CREATE INDEX IF NOT EXISTS idx_defect_events_defect ON defect_events(defect_id);
 
+-- A proposal is a pair of defects a person was asked to judge, because the recorded
+-- accuracies could not tell them apart. The decision is kept for the same reason a
+-- status change is: so the register can say who decided, and so a rejected pair is not
+-- put back in front of somebody every time the same inspection is opened.
+CREATE TABLE IF NOT EXISTS defect_proposal_decisions (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    new_defect_id INTEGER NOT NULL,
+    candidate_id  INTEGER NOT NULL,
+    decision      TEXT NOT NULL,
+    decided_at    TEXT NOT NULL,
+    decided_by    TEXT NOT NULL,
+    note          TEXT,
+    UNIQUE (new_defect_id, candidate_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS defect_proposal_decisions_append_only_update
+BEFORE UPDATE ON defect_proposal_decisions
+BEGIN
+    SELECT RAISE(ABORT, 'defect_proposal_decisions is append-only: a decision is never rewritten');
+END;
+
+CREATE TRIGGER IF NOT EXISTS defect_proposal_decisions_append_only_delete
+BEFORE DELETE ON defect_proposal_decisions
+BEGIN
+    SELECT RAISE(ABORT, 'defect_proposal_decisions is append-only: a decision is never deleted');
+END;
+
 CREATE TRIGGER IF NOT EXISTS defect_events_append_only_update
 BEFORE UPDATE ON defect_events
 BEGIN

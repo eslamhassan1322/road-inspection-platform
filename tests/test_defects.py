@@ -396,3 +396,129 @@ def test_the_api_exposes_the_register(tmp_path):
         assert detail["visits"][0]["match_kind"] == "first-sighting"
         assert detail["history"][0]["to_status"] == "New"
         assert client.get("/api/v1/defects/9999", headers={"Authorization": f"Bearer {read_key}"}).status_code == 404
+
+
+# -- a proposed match is decided, and the decision is kept -------------------
+def _two_near_misses(db_path):
+    """One defect, then a second sighting 44 m away: too far to match, close enough to propose."""
+    first = _save(db_path, latitude=30.0500, longitude=31.2400, accuracy=8.0)
+    second = _save(db_path, latitude=30.0504, longitude=31.2400, accuracy=8.0)
+    proposals = database.defect_proposals(second, db_path=db_path)
+    assert len(proposals) == 1
+    return first, second, proposals[0]
+
+
+def test_a_proposal_can_be_accepted_and_the_decision_is_kept(tmp_path):
+    db = tmp_path / "accept.db"
+    database.init_db(db)
+    _first, _second, proposal = _two_near_misses(db)
+
+    outcome = defects.record_proposal_decision(
+        proposal["new_defect_id"], proposal["candidate_id"], "same", "Eslam", note="same pothole, both frames",
+        db_path=db,
+    )
+    assert outcome["decision"] == "same"
+    decisions = defects.proposal_decisions(db_path=db)
+    assert len(decisions) == 1
+    assert decisions[0]["decided_by"] == "Eslam"
+    assert decisions[0]["decision"] == "same"
+
+    kept = defects.get_defect(proposal["candidate_id"], db_path=db)
+    assert kept["status"] == "Existing", "the surviving defect has now been seen twice"
+    visits = defects.visits_for(kept["id"], db_path=db)
+    assert len(visits) == 2, "both sightings are visits of the surviving defect"
+    merged = defects.get_defect(proposal["new_defect_id"], db_path=db)
+    assert merged["merged_into_id"] == kept["id"]
+    history = defects.history_for(merged["id"], db_path=db)
+    assert any("merged into defect" in (event["note"] or "") and event["changed_by"] == "Eslam" for event in history)
+
+
+def test_a_rejected_pair_is_not_proposed_again(tmp_path):
+    db = tmp_path / "reject.db"
+    database.init_db(db)
+    _first, second, proposal = _two_near_misses(db)
+
+    defects.record_proposal_decision(
+        proposal["new_defect_id"], proposal["candidate_id"], "different", "Eslam",
+        note="two separate potholes, 40 m apart", db_path=db,
+    )
+    assert database.defect_proposals(second, db_path=db) == [], "a decided pair is never proposed again"
+    assert defects.open_proposals(db_path=db) == []
+    # Rejecting changes nothing else: both defects are still there, still open.
+    assert len(database.all_defects(limit=50, db_path=db)) == 2
+
+
+def test_a_proposal_decision_needs_a_name_and_a_note_for_a_merge(tmp_path):
+    db = tmp_path / "names.db"
+    database.init_db(db)
+    _first, _second, proposal = _two_near_misses(db)
+
+    with pytest.raises(ValueError):
+        defects.record_proposal_decision(proposal["new_defect_id"], proposal["candidate_id"], "different", "  ", db_path=db)
+    with pytest.raises(ValueError):
+        defects.record_proposal_decision(proposal["new_defect_id"], proposal["candidate_id"], "same", "Eslam", db_path=db)
+    with pytest.raises(ValueError):
+        defects.record_proposal_decision(proposal["new_defect_id"], proposal["candidate_id"], "maybe", "Eslam", db_path=db)
+    assert defects.proposal_decisions(db_path=db) == []
+
+
+def test_a_pair_cannot_be_decided_twice(tmp_path):
+    db = tmp_path / "twice.db"
+    database.init_db(db)
+    _first, _second, proposal = _two_near_misses(db)
+    defects.record_proposal_decision(
+        proposal["new_defect_id"], proposal["candidate_id"], "different", "Eslam", db_path=db
+    )
+    with pytest.raises(ValueError):
+        defects.record_proposal_decision(
+            proposal["new_defect_id"], proposal["candidate_id"], "same", "Eslam", note="changed my mind", db_path=db
+        )
+
+
+def test_proposal_decisions_are_append_only_in_the_database_itself(tmp_path):
+    db = tmp_path / "append-only.db"
+    database.init_db(db)
+    _first, _second, proposal = _two_near_misses(db)
+    defects.record_proposal_decision(
+        proposal["new_defect_id"], proposal["candidate_id"], "different", "Eslam", db_path=db
+    )
+    connection = sqlite3.connect(db)
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE defect_proposal_decisions SET decision = 'same'")
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("DELETE FROM defect_proposal_decisions")
+    finally:
+        connection.close()
+
+
+# -- the strength of the evidence behind a visit -----------------------------
+def test_a_visit_carries_the_band_and_review_state_of_its_detection(tmp_path):
+    db = tmp_path / "evidence.db"
+    database.init_db(db)
+    _save(db, latitude=30.0500, longitude=31.2400, accuracy=8.0, classes=("D40",))
+    defect = _defect(db)
+
+    visits = defects.visits_with_evidence(defect["id"], db_path=db)
+    assert len(visits) == 1
+    visit = visits[0]
+    assert visit["band"] in {"High", "Medium", "Low"}
+    assert visit["confidence"] == pytest.approx(0.7)
+    assert visit["band_thresholds"]["high"] is not None
+    assert isinstance(visit["review_reasons"], list)
+
+
+def test_a_visit_with_no_detection_of_its_class_says_so(tmp_path):
+    db = tmp_path / "no-detection.db"
+    database.init_db(db)
+    _save(db, latitude=30.0500, longitude=31.2400, accuracy=8.0, classes=("D40",))
+    defect = _defect(db)
+    # Remove the detection: the visit now rests on the record rather than on a box.
+    connection = sqlite3.connect(db)
+    connection.execute("DELETE FROM detections")
+    connection.commit()
+    connection.close()
+
+    visit = defects.visits_with_evidence(defect["id"], db_path=db)[0]
+    assert visit["band"] is None
+    assert "no detection of this class" in visit["review_label"]
