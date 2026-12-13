@@ -98,7 +98,8 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/analyze \
 
 Form fields: `file` (required), `conf`, `iou`, `location`, `road_type`
 (`local`, `arterial`, `highway`), `district`, `latitude`, `longitude`,
-`gps_source`, `segment_id`, `survey_id`, `survey_position`, `keep_image`.
+`gps_source`, `gps_accuracy_m`, `gps_fixed_at`, `segment_id`, `survey_id`,
+`survey_position`, `keep_image`.
 
 The response is the stored record's essentials: the inspection id, its report
 reference, the severity with its reasons, the priority with the road-type
@@ -119,6 +120,14 @@ A coordinate is stored in exactly two cases:
 Send one without the other, or a coordinate without `gps_source`, and the request
 is refused with `422`. Exactly `0,0` is refused too: it is what a device sends when
 it has no fix. Nothing is ever geocoded from the `location` text.
+
+A caller that knows how good its fix is should send `gps_accuracy_m` (metres, greater
+than 0) and `gps_fixed_at` (ISO 8601, stored as UTC). When it does not, both are stored
+as null and the response says so in `fix` - the one-line description of the coordinate,
+its source, its accuracy and its fix time that the reports print too. An accuracy of
+`0` or a negative one is refused, because a fix of unknown quality is not a fix of zero
+metres. A photo whose own EXIF block carries a GPS accuracy or timestamp supplies them
+without the caller sending anything.
 
 ### Filters on the list
 

@@ -28,6 +28,7 @@ import hashlib
 import io
 import json
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -99,6 +100,9 @@ class AnalyseResponse(BaseModel):
     latitude: float | None
     longitude: float | None
     gps_source: str | None
+    gps_accuracy_m: float | None = Field(description="metres, or null when nobody recorded it")
+    gps_fixed_at: str | None = Field(description="ISO 8601 UTC, or null when nobody recorded it")
+    fix: str = Field(description="one line describing the coordinate, its accuracy and its source")
     image_width: int
     image_height: int
     alt_text: str
@@ -217,12 +221,15 @@ def _resolve_gps(
     latitude: float | None,
     longitude: float | None,
     gps_source: str | None,
-) -> tuple[float | None, float | None, str | None]:
-    """Decide the coordinate and its provenance, or refuse to guess.
+    accuracy_m: float | None = None,
+    fixed_at: str | None = None,
+) -> tuple[float | None, float | None, str | None, float | None, str | None]:
+    """Decide the coordinate, its provenance, its accuracy and its fix time.
 
     A caller that sends a coordinate must say where it came from. A caller that
-    sends none gets the photo's EXIF coordinate if it has one, and nothing
-    otherwise - never a default, never a geocode of the location text.
+    sends none gets the photo's EXIF fix if it has one, and nothing otherwise -
+    never a default, never a geocode of the location text. Accuracy and fix time
+    are stored only when they were supplied or when the photo itself recorded them.
     """
     if (latitude is None) != (longitude is None):
         raise HTTPException(status_code=422, detail="Send both latitude and longitude, or neither.")
@@ -245,12 +252,36 @@ def _resolve_gps(
         source = geo.normalise_source(gps_source)
         if source not in GPS_SOURCES:
             raise HTTPException(status_code=422, detail=f"gps_source must be one of {list(GPS_SOURCES)}.")
-        return float(latitude), float(longitude), source
+        if accuracy_m is not None:
+            if not 0 < float(accuracy_m) <= 100_000:
+                raise HTTPException(
+                    status_code=422,
+                    detail="gps_accuracy_m must be greater than 0 and no more than 100000 metres.",
+                )
+            accuracy_m = float(accuracy_m)
+        if fixed_at:
+            fixed_at = _normalise_fix_time(fixed_at)
+        return float(latitude), float(longitude), source, accuracy_m, fixed_at
 
-    exif = geo.exif_coordinates(image)
-    if exif and geo.valid_coordinate(*exif):
-        return float(exif[0]), float(exif[1]), "exif"
-    return None, None, None
+    details = geo.exif_gps_details(image)
+    if details:
+        return details["latitude"], details["longitude"], "exif", details["accuracy_m"], details["fixed_at"]
+    return None, None, None, None, None
+
+
+def _normalise_fix_time(value: str) -> str:
+    """Accept an ISO 8601 timestamp and store it as UTC, or refuse it."""
+    text = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=f"gps_fixed_at must be an ISO 8601 timestamp such as 2026-12-13T01:22:33Z, not {value!r}.",
+        ) from error
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # --------------------------------------------------------------------------
@@ -356,6 +387,8 @@ def create_app(config: Settings | None = None) -> FastAPI:
         latitude: float | None = Form(None, description="only with gps_source; never invented"),
         longitude: float | None = Form(None, description="only with gps_source; never invented"),
         gps_source: str | None = Form(None, description="manual or device; 'exif' is read from the photo itself"),
+        gps_accuracy_m: float | None = Form(None, description="horizontal accuracy in metres, when the device knows it"),
+        gps_fixed_at: str | None = Form(None, description="ISO 8601 UTC time of the fix, when the device knows it"),
         segment_id: int | None = Form(None),
         survey_id: int | None = Form(None),
         survey_position: int | None = Form(None),
@@ -372,7 +405,9 @@ def create_app(config: Settings | None = None) -> FastAPI:
 
         payload, _suffix = _read_upload(file, settings.max_upload_mb)
         image = _open_image(payload)
-        lat, lon, source = _resolve_gps(image, latitude, longitude, gps_source)
+        lat, lon, source, accuracy, fixed = _resolve_gps(
+            image, latitude, longitude, gps_source, gps_accuracy_m, gps_fixed_at
+        )
 
         detector: DamageDetector = request.app.state.detector
         result = run_inspection(
@@ -389,6 +424,8 @@ def create_app(config: Settings | None = None) -> FastAPI:
             latitude=lat,
             longitude=lon,
             gps_source=source,
+            gps_accuracy_m=accuracy,
+            gps_fixed_at=fixed,
             district=(district or "").strip() or None,
             segment_id=segment_id,
             created_by=identity.label,
@@ -411,6 +448,9 @@ def create_app(config: Settings | None = None) -> FastAPI:
             latitude=lat,
             longitude=lon,
             gps_source=source,
+            gps_accuracy_m=accuracy,
+            gps_fixed_at=fixed,
+            fix=geo.describe_fix(lat, lon, accuracy, source, fixed),
             image_width=image.width,
             image_height=image.height,
             alt_text=result["alt_text"],

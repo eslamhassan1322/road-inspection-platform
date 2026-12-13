@@ -160,6 +160,9 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | Backup page, take a copy | "Take a backup" wrote and verified `inspections-20261213T015343Z.db` (100 KB) on disk, 0 exceptions |
 | Backup page, export | "Build a bundle" produced a download button for 0 records on an empty database, 0 exceptions |
 | Bundle sync | 12 unit tests: import adds, a second import adds nothing, an edited record is not overwritten, a dry run writes nothing, a foreign file is refused |
+| EXIF accuracy and fix time | A real JPEG written with a real GPS block reads back as 30.045556, 31.235556, accuracy 8.5 m, fix time 2026-12-13T01:22:33Z. A date without a time gives no fix time; a camera with no accuracy gives None |
+| Map page with filters | Driven headlessly on a seeded database: 2 positioned records, "Fixes with an accuracy 1", the four filters render, the filled/hollow caption present, 0 exceptions |
+| PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 
 Not tested: the video page in a browser (its summary and storage were exercised
 directly), real road footage, Windows, and any multi-user behaviour.

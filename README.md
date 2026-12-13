@@ -237,6 +237,12 @@ clip kept only the most confident box of each class, which merged two potholes o
 the same class into one. A detection that appears in a single frame is reported
 separately and is not counted as a defect.
 
+**A coordinate is only as good as the accuracy beside it.** When the camera or device
+recorded a horizontal accuracy, or the time the fix was taken, both are stored with the
+record. When it did not, they are stored as absent and the map draws that record as a
+hollow marker instead of a filled one, so a weak fix never looks like a strong one.
+Nothing is filled in: no accuracy is estimated and no coordinate is invented.
+
 **A photo's quality verdict is stored with its record.** Blur, brightness, glare and
 resolution are measured before inference. The warning used to live only on screen
 and vanish with the page, so a record could not later say its own photo was blurred;

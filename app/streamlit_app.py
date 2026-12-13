@@ -189,55 +189,108 @@ def detections_to_dataframe(detections: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def coordinate_input(key: str, detected: tuple[float, float] | None) -> tuple[float | None, float | None, str | None]:
-    """Let the inspector keep, correct or add a coordinate, and record where it came from.
+def coordinate_input(key: str, detected: dict | None) -> tuple[float | None, float | None, str | None, float | None, str | None]:
+    """Let the inspector keep, correct or add a coordinate, and record what is known about it.
 
-    A photo that carries GPS fills the fields and the page says so. A photo without
-    GPS leaves them empty, which is a valid state: the inspection is still saved, it
-    just does not appear on the map. Nothing is ever filled in from the location
-    text, because a street name is not a coordinate.
+    A photo that carries GPS fills the fields and the page says so, including the
+    accuracy and fix time when the camera recorded them. A photo without GPS leaves
+    them empty, which is a valid state: the inspection is still saved, it just does
+    not appear on the map. Nothing is ever filled in from the location text, because
+    a street name is not a coordinate.
+
+    A coordinate pasted from a Maps link is accepted and recorded as typed by a
+    person, because that is what it is: the link carries no accuracy of its own.
     """
     st.markdown("**Coordinates (optional)**")
     if detected:
-        st.caption(f"GPS found in the photo: {detected[0]:.6f}, {detected[1]:.6f}. Edit it if it is wrong.")
+        st.caption(
+            "GPS found in the photo: "
+            + geo.describe_fix(
+                detected["latitude"], detected["longitude"], detected.get("accuracy_m"),
+                detected.get("source"), detected.get("fixed_at"),
+            )
+        )
     else:
-        st.caption("This photo carries no GPS. Leave both fields empty, or type a coordinate you trust.")
+        st.caption(
+            "This photo carries no GPS. Leave both fields empty, or type or paste a coordinate you trust."
+        )
 
-    left, right = st.columns(2)
+    pasted = st.text_input(
+        "Paste a coordinate or a Maps link",
+        value="",
+        placeholder="30.044400, 31.235700  or  https://maps.google.com/?q=30.0444,31.2357",
+        key=f"paste-{key}",
+        help="Reads the numbers out of what you paste. Nothing is looked up and no address is converted.",
+    )
+    parsed = None
+    if pasted.strip():
+        parsed = geo.parse_coordinate_text(pasted)
+        if parsed is None:
+            st.error("That does not contain a coordinate this page can read. Use two numbers: latitude, longitude.")
+        else:
+            st.caption(f"Read from the pasted text: {parsed[0]:.6f}, {parsed[1]:.6f}.")
+
+    default_latitude = f"{detected['latitude']:.6f}" if detected else ""
+    default_longitude = f"{detected['longitude']:.6f}" if detected else ""
+    if parsed:
+        default_latitude, default_longitude = f"{parsed[0]:.6f}", f"{parsed[1]:.6f}"
+
+    left, right, accuracy_column = st.columns([1, 1, 1])
     latitude_text = left.text_input(
         "Latitude",
-        value=f"{detected[0]:.6f}" if detected else "",
+        value=default_latitude,
         placeholder="e.g. 30.044400",
         key=f"lat-{key}",
     )
     longitude_text = right.text_input(
         "Longitude",
-        value=f"{detected[1]:.6f}" if detected else "",
+        value=default_longitude,
         placeholder="e.g. 31.235700",
         key=f"lon-{key}",
+    )
+    detected_accuracy = detected.get("accuracy_m") if detected else None
+    accuracy_text = accuracy_column.text_input(
+        "Accuracy (m)",
+        value=f"{detected_accuracy:.1f}" if detected_accuracy else "",
+        placeholder="unknown",
+        key=f"acc-{key}",
+        help="Leave empty when it is unknown. An empty accuracy is shown on the map as not recorded, never as good.",
     )
 
     latitude = longitude = None
     source = None
+    accuracy = None
+    fixed_at = None
     if latitude_text.strip() and longitude_text.strip():
         try:
             latitude = float(latitude_text)
             longitude = float(longitude_text)
         except ValueError:
             st.error("Coordinates must be numbers, for example 30.044400 and 31.235700.")
-            return None, None, None
+            return None, None, None, None, None
         if not geo.valid_coordinate(latitude, longitude):
             st.error("That is not a valid coordinate: latitude must be between -90 and 90, longitude between -180 and 180.")
-            return None, None, None
-        if detected and abs(latitude - detected[0]) < 1e-9 and abs(longitude - detected[1]) < 1e-9:
-            source = "exif"
-        else:
-            source = "manual"
+            return None, None, None, None, None
+        unchanged_from_photo = bool(detected) and abs(latitude - detected["latitude"]) < 1e-9 and abs(
+            longitude - detected["longitude"]
+        ) < 1e-9
+        source = "exif" if unchanged_from_photo else "manual"
+        if unchanged_from_photo:
+            fixed_at = detected.get("fixed_at")
+        if accuracy_text.strip():
+            try:
+                accuracy = float(accuracy_text)
+            except ValueError:
+                st.error("Accuracy must be a number of metres, or empty.")
+                return None, None, None, None, None
+            if not 0 < accuracy <= 100_000:
+                st.error("Accuracy must be greater than 0 and no more than 100000 metres, or empty.")
+                return None, None, None, None, None
+        st.caption("This record will carry: " + geo.describe_fix(latitude, longitude, accuracy, source, fixed_at))
     elif latitude_text.strip() or longitude_text.strip():
         st.error("A coordinate needs both latitude and longitude, or neither.")
-        return None, None, None
-    return latitude, longitude, geo.normalise_source(source)
 
+    return latitude, longitude, source, accuracy, fixed_at
 
 def segment_input(key: str) -> int | None:
     """Pick a road segment for this inspection, or none.
@@ -300,6 +353,11 @@ def result_record(result: dict) -> dict:
         "recommendation": assessment.recommendation,
         "road_type": result["priority"]["road_type"],
         "priority_score": result["priority"]["priority_score"],
+        "latitude": result.get("latitude"),
+        "longitude": result.get("longitude"),
+        "gps_source": result.get("gps_source"),
+        "gps_accuracy_m": result.get("gps_accuracy_m"),
+        "gps_fixed_at": result.get("gps_fixed_at"),
         "image_width": None,
         "image_height": None,
         "model_weights": None,
@@ -318,6 +376,17 @@ def render_result(result: dict) -> None:
         + (f" at {result['location']}" if result.get("location") else " with no location given")
         + ". Images are kept only if you asked to keep them."
     )
+    fix = geo.describe_fix(
+        result.get("latitude"),
+        result.get("longitude"),
+        result.get("gps_accuracy_m"),
+        result.get("gps_source"),
+        result.get("gps_fixed_at"),
+    )
+    if result.get("latitude") is None:
+        muted("Position: " + fix)
+    else:
+        st.caption("Position: " + fix)
 
     left, right = st.columns([1.35, 1])
     with left:
@@ -731,8 +800,8 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
 
     coordinate_left, coordinate_right = st.columns(2)
     with coordinate_left:
-        detected = geo.exif_coordinates(image) if image is not None else None
-        latitude, longitude, gps_source = coordinate_input("inspect", detected)
+        detected = geo.exif_gps_details(image) if image is not None else None
+        latitude, longitude, gps_source, gps_accuracy, gps_fixed_at = coordinate_input("inspect", detected)
     with coordinate_right:
         district = district_input("inspect")
         segment_id = segment_input("inspect")
@@ -751,6 +820,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
                     image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
                     latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
                     segment_id=segment_id, quality_report=quality_report,
+                    gps_accuracy_m=gps_accuracy, gps_fixed_at=gps_fixed_at,
                 )
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")

@@ -77,7 +77,9 @@ CREATE TABLE IF NOT EXISTS inspections (
     created_by       TEXT,
     quality_status   TEXT,
     quality_json     TEXT,
-    record_uid       TEXT
+    record_uid       TEXT,
+    gps_accuracy_m   REAL,
+    gps_fixed_at     TEXT
 );
 
 -- A road is a named, durable identity for a stretch of carriageway. Inspections
@@ -269,6 +271,8 @@ _ADDED_COLUMNS = [
     ("quality_status", "TEXT"),
     ("quality_json", "TEXT"),
     ("record_uid", "TEXT"),
+    ("gps_accuracy_m", "REAL"),
+    ("gps_fixed_at", "TEXT"),
 ]
 
 
@@ -342,8 +346,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, record_uid
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, record_uid, gps_accuracy_m, gps_fixed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -382,6 +386,8 @@ def save_inspection(
                 record.get("quality_status"),
                 record.get("quality_json"),
                 record.get("record_uid") or uuid.uuid4().hex,
+                record.get("gps_accuracy_m"),
+                record.get("gps_fixed_at"),
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -960,24 +966,54 @@ def survey_summary(survey_id: int, db_path: Path | str | None = None) -> dict:
 # geography: where the inspections are, and where they are not
 # ---------------------------------------------------------------------------
 
-def geo_points(limit: int = 5000, db_path: Path | str | None = None) -> list[dict]:
-    """Inspections that have a coordinate, newest first.
+def geo_points(
+    limit: int = 5000,
+    severity: str | None = None,
+    class_code: str | None = None,
+    district: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict]:
+    """Inspections that have a coordinate, newest first, with the map's filters.
 
     Only rows with a real coordinate come back. The caller reports the rest as
     "no position recorded" rather than the map quietly omitting them.
+
+    The filters are the same ones the history page offers, so the two views cannot
+    disagree about what "High severity since Monday" means.
     """
+    clauses = ["latitude IS NOT NULL", "longitude IS NOT NULL"]
+    params: list = []
+    if severity:
+        clauses.append("severity_level = ?")
+        params.append(severity)
+    if class_code:
+        clauses.append("EXISTS (SELECT 1 FROM detections d WHERE d.inspection_id = inspections.id AND d.class_code = ?)")
+        params.append(class_code)
+    if district:
+        clauses.append("district = ?")
+        params.append(district)
+    if since:
+        clauses.append("created_at >= ?")
+        params.append(since)
+    if until:
+        clauses.append("created_at <= ?")
+        params.append(until)
+    params.append(int(limit))
+
     with connect(db_path) as connection:
         rows = connection.execute(
-            """
+            f"""
             SELECT id, report_reference, created_at, source_name, location, district,
-                   latitude, longitude, gps_source, detection_count,
+                   latitude, longitude, gps_source, gps_accuracy_m, gps_fixed_at, detection_count,
                    severity_level, severity_score, priority_score, road_type
             FROM inspections
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+            WHERE {' AND '.join(clauses)}
             ORDER BY id DESC
             LIMIT ?
             """,
-            (int(limit),),
+            tuple(params),
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -989,6 +1025,9 @@ def geo_summary(db_path: Path | str | None = None) -> dict:
             """
             SELECT COUNT(*) AS total,
                    SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 1 ELSE 0 END) AS positioned,
+                   SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL
+                             AND gps_accuracy_m IS NOT NULL THEN 1 ELSE 0 END) AS with_accuracy,
+                   SUM(CASE WHEN gps_fixed_at IS NOT NULL THEN 1 ELSE 0 END) AS with_fix_time,
                    MIN(latitude) AS min_lat, MAX(latitude) AS max_lat,
                    MIN(longitude) AS min_lon, MAX(longitude) AS max_lon
             FROM inspections
@@ -999,6 +1038,9 @@ def geo_summary(db_path: Path | str | None = None) -> dict:
         "total": int(row["total"] or 0),
         "positioned": positioned,
         "missing": int(row["total"] or 0) - positioned,
+        "with_accuracy": int(row["with_accuracy"] or 0),
+        "without_accuracy": positioned - int(row["with_accuracy"] or 0),
+        "with_fix_time": int(row["with_fix_time"] or 0),
         "min_lat": row["min_lat"],
         "max_lat": row["max_lat"],
         "min_lon": row["min_lon"],

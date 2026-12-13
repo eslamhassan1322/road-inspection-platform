@@ -13,10 +13,15 @@ Two rules drive the design:
 * **Provenance is kept.** Each coordinate carries where it came from (``exif`` or
   ``manual``), because a GPS fix from a phone and a point someone typed are not
   equally precise, and a reviewer deserves to know which one they are looking at.
+* **Accuracy and fix time are kept when they exist, and are never invented.** A
+  coordinate without an accuracy is not the same as one with a 5 m accuracy, so the
+  absence is recorded as absence and the interface shows it differently rather than
+  filling in a plausible number.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 # The grid used for the density view. 0.01 degrees is roughly 1.1 km north-south
@@ -80,6 +85,93 @@ def _rational_to_float(value) -> float:
         return 0.0
 
 
+def coordinates_from_gps_ifd(gps: dict) -> tuple[float, float] | None:
+    """Turn an EXIF GPS block into a coordinate, or return None.
+
+    Kept separate from the image so it can be tested with a plain dictionary, which
+    is also how a malformed block is tested: every missing or nonsensical field
+    returns None rather than a guessed number.
+    """
+    if not gps:
+        return None
+    latitude = gps.get(2)
+    latitude_ref = gps.get(1)
+    longitude = gps.get(4)
+    longitude_ref = gps.get(3)
+    if not latitude or not longitude or not latitude_ref or not longitude_ref:
+        return None
+    lat = sum(_rational_to_float(part) / (60 ** index) for index, part in enumerate(latitude))
+    lon = sum(_rational_to_float(part) / (60 ** index) for index, part in enumerate(longitude))
+    if str(latitude_ref).upper() != "N":
+        lat = -lat
+    if str(longitude_ref).upper() != "E":
+        lon = -lon
+    return (lat, lon) if valid_coordinate(lat, lon) else None
+
+
+def fix_time_from_gps_ifd(gps: dict) -> str | None:
+    """The GPS timestamp as an ISO 8601 UTC string, or None.
+
+    EXIF stores the date and the time in two separate tags, and the time in UTC. A
+    date without a time is not a fix time, so it returns None rather than midnight.
+    """
+    if not gps:
+        return None
+    date = gps.get(29)
+    clock = gps.get(7)
+    if not date or not clock or len(clock) < 3:
+        return None
+    text = str(date).strip()
+    parts = text.replace("-", ":").split(":")
+    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+        return None
+    hour, minute, second = (_rational_to_float(part) for part in clock[:3])
+    if not (0 <= hour < 24 and 0 <= minute < 60 and 0 <= second <= 60):
+        return None
+    return f"{int(parts[0]):04d}-{int(parts[1]):02d}-{int(parts[2]):02d}T{int(hour):02d}:{int(minute):02d}:{int(second):02d}Z"
+
+
+def accuracy_from_gps_ifd(gps: dict) -> float | None:
+    """The horizontal positioning error in metres, when the camera recorded one.
+
+    Tag 31 (GPSHPositioningError) is optional and most phones do not write it, so
+    this returns None far more often than not. None means "not recorded", never
+    "good".
+    """
+    if not gps or 31 not in gps:
+        return None
+    value = _rational_to_float(gps.get(31))
+    return value if value > 0 else None
+
+
+def exif_gps_details(image) -> dict | None:
+    """Everything the photo's own EXIF block says about where and when it was taken.
+
+    Returns None when the block is missing or unusable. The result always carries
+    the coordinate; ``accuracy_m`` and ``fixed_at`` are None when the camera did not
+    record them, and that absence is preserved rather than filled in.
+    """
+    try:
+        exif = image.getexif()
+        if not exif:
+            return None
+        gps = exif.get_ifd(0x8825)
+        if not gps:
+            return None
+        coordinates = coordinates_from_gps_ifd(gps)
+        if coordinates is None:
+            return None
+        return {
+            "latitude": coordinates[0],
+            "longitude": coordinates[1],
+            "accuracy_m": accuracy_from_gps_ifd(gps),
+            "fixed_at": fix_time_from_gps_ifd(gps),
+            "source": "exif",
+        }
+    except Exception:  # noqa: BLE001 - a broken EXIF block must not break an inspection
+        return None
+
+
 def exif_coordinates(image) -> tuple[float, float] | None:
     """Read GPS from a Pillow image's EXIF block, or return None.
 
@@ -87,28 +179,8 @@ def exif_coordinates(image) -> tuple[float, float] | None:
     or with a half-written GPS block, simply has no coordinate; guessing one from
     the file name or the camera model would be invention.
     """
-    try:
-        exif = image.getexif()
-        if not exif:
-            return None
-        gps = exif.get_ifd(0x8825)  # the GPS IFD
-        if not gps:
-            return None
-        latitude = gps.get(2)
-        latitude_ref = gps.get(1)
-        longitude = gps.get(4)
-        longitude_ref = gps.get(3)
-        if not latitude or not longitude or not latitude_ref or not longitude_ref:
-            return None
-        lat = sum(_rational_to_float(part) / (60 ** index) for index, part in enumerate(latitude))
-        lon = sum(_rational_to_float(part) / (60 ** index) for index, part in enumerate(longitude))
-        if str(latitude_ref).upper() != "N":
-            lat = -lat
-        if str(longitude_ref).upper() != "E":
-            lon = -lon
-        return (lat, lon) if valid_coordinate(lat, lon) else None
-    except Exception:  # noqa: BLE001 - a broken EXIF block must not break an inspection
-        return None
+    details = exif_gps_details(image)
+    return (details["latitude"], details["longitude"]) if details else None
 
 
 def heatmap_cells(points: list[dict], cell: float = HEATMAP_CELL_DEGREES) -> list[dict]:
@@ -171,3 +243,96 @@ def to_geojson(points: list[dict]) -> dict:
         "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
         "features": features,
     }
+
+
+# How accurate a fix is, in this project's own words. The bands are not a standard;
+# they are a way of saying out loud what a number in metres means for a maintenance
+# decision: 5 m finds the right pothole, 500 m finds the right neighbourhood.
+ACCURACY_BANDS = (
+    (10.0, "precise", "10 m or better"),
+    (50.0, "good", "10 to 50 m"),
+    (200.0, "coarse", "50 to 200 m"),
+    (float("inf"), "poor", "worse than 200 m"),
+)
+NOT_RECORDED = "not recorded"
+
+
+def accuracy_band(accuracy_m: float | None) -> str:
+    """One of precise, good, coarse, poor - or "not recorded" when it is unknown."""
+    if accuracy_m is None:
+        return NOT_RECORDED
+    try:
+        value = float(accuracy_m)
+    except (TypeError, ValueError):
+        return NOT_RECORDED
+    if value <= 0:
+        return NOT_RECORDED
+    for limit, name, _label in ACCURACY_BANDS:
+        if value <= limit:
+            return name
+    return "poor"
+
+
+def accuracy_label(accuracy_m: float | None) -> str:
+    """The band with its range in metres, for a table cell or a caption."""
+    band = accuracy_band(accuracy_m)
+    if band == NOT_RECORDED:
+        return NOT_RECORDED
+    for _limit, name, label in ACCURACY_BANDS:
+        if name == band:
+            return f"{name} ({label})"
+    return band
+
+
+def describe_fix(
+    latitude: float | None,
+    longitude: float | None,
+    accuracy_m: float | None = None,
+    source: str | None = None,
+    fixed_at: str | None = None,
+) -> str:
+    """One line about a coordinate: where, how precise, from what, and when.
+
+    Used on the result page, in the map table and in the reports, so a weak fix
+    cannot look like a strong one in one place and not in another.
+    """
+    if not valid_coordinate(latitude, longitude):
+        return "No coordinate recorded."
+    parts = [f"{float(latitude):.6f}, {float(longitude):.6f}", describe_source(source)]
+    if accuracy_m is None:
+        parts.append("accuracy not recorded")
+    else:
+        parts.append(f"accuracy {float(accuracy_m):.1f} m, {accuracy_band(accuracy_m)}")
+    parts.append(f"fixed at {fixed_at}" if fixed_at else "fix time not recorded")
+    return ", ".join(parts)
+
+
+_COORDINATE_PAIR = re.compile(r"(-?\d{1,3}(?:\.\d+)?)\s*[,;]\s*(-?\d{1,3}(?:\.\d+)?)")
+
+
+def parse_coordinate_text(text: str | None) -> tuple[float, float] | None:
+    """Read a coordinate a person pasted, or return None.
+
+    Accepts ``30.05, 31.36``, ``30.05 31.36``, and the shapes Google Maps and Apple
+    Maps put in a link: ``@30.05,31.36,17z``, ``?q=30.05,31.36``, ``?ll=30.05,31.36``.
+    It reads numbers only; nothing is looked up, and a street name returns None
+    rather than a guessed position.
+    """
+    if not text:
+        return None
+    candidate = str(text).strip()
+    if not candidate:
+        return None
+    match = _COORDINATE_PAIR.search(candidate)
+    if not match:
+        # A pair separated by a space, which the comma pattern above cannot match.
+        spaced = re.search(r"(-?\d{1,3}(?:\.\d+)?)\s+(-?\d{1,3}(?:\.\d+)?)", candidate)
+        if not spaced:
+            return None
+        match = spaced
+    try:
+        latitude = float(match.group(1))
+        longitude = float(match.group(2))
+    except (TypeError, ValueError):
+        return None
+    return (latitude, longitude) if valid_coordinate(latitude, longitude) else None

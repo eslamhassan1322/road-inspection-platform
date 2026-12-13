@@ -57,6 +57,8 @@ def run_inspection(
     latitude: float | None = None,
     longitude: float | None = None,
     gps_source: str | None = None,
+    gps_accuracy_m: float | None = None,
+    gps_fixed_at: str | None = None,
     district: str | None = None,
     segment_id: int | None = None,
     created_by: str | None = None,
@@ -112,6 +114,10 @@ def run_inspection(
         "latitude": latitude,
         "longitude": longitude,
         "gps_source": gps_source,
+        # Both stay None when nobody recorded them: an absent accuracy is stored as
+        # absent, never as a comfortable default.
+        "gps_accuracy_m": gps_accuracy_m,
+        "gps_fixed_at": gps_fixed_at,
         "district": district,
         "segment_id": segment_id,
         "created_by": created_by,
@@ -152,4 +158,11 @@ def run_inspection(
         "annotated_jpeg": image_to_jpeg(annotated) if not keep_image else annotated_bytes,
         "kept_image": keep_image,
         "quality": quality_report,
+        # The coordinate and everything known about it, so the result page can say how
+        # good the fix is without querying the record again.
+        "latitude": latitude,
+        "longitude": longitude,
+        "gps_source": gps_source,
+        "gps_accuracy_m": gps_accuracy_m,
+        "gps_fixed_at": gps_fixed_at,
     }

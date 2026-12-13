@@ -2,6 +2,54 @@
 
 Updated after every major stage. Newest entry first.
 
+## Coordinates you can judge, and a map you can filter (2026-12-13)
+
+A coordinate with no accuracy beside it cannot be judged, and the map could not be
+filtered at all. Both are the audit's Phase 1 remainder, items 13 and 15.
+
+**The fix.** `inspections` gains two additive columns, `gps_accuracy_m` and
+`gps_fixed_at`. They are filled from the photo's own EXIF block when the camera
+recorded them (GPSHPositioningError and the GPS date and time stamps), from a caller
+that sends them, or left NULL. NULL is the honest value for "nobody recorded this",
+and it is never replaced by a guess: a fix of unknown quality is not a fix of zero
+metres, and the API refuses an accuracy of 0 or a negative one for that reason.
+
+`app/geo.py` now reads the whole GPS block rather than only the numbers, so a phone
+photo can supply its accuracy and the exact time it was taken, and it can read a
+coordinate pasted from a Maps link - recorded as typed by a person, because a link
+carries no accuracy of its own.
+
+**The map.** Filters for severity, class, district and period, applied to the same
+query the history page uses. A record whose fix has a recorded accuracy is drawn as a
+filled marker; one without is drawn as a hollow marker of the same colour, and the new
+table says "not recorded" rather than leaving a blank that reads as fine. The metric
+row counts the judged fixes instead of districts, so the first number a person sees is
+how many coordinates can actually be trusted. The GeoJSON export follows the filter.
+
+**Everywhere the record goes.** The result page, the printed PDF and the API response
+all carry the same one-line description: coordinate, source, accuracy with its band,
+and fix time.
+
+Measured here, Linux, CPU only:
+
+* `python -m pytest tests -q` - **230 passed**, 3 warnings, about 7 s (was 190).
+* A real JPEG written with a real EXIF GPS block (30 deg 2' 44" N, 31 deg 14' 8" E,
+  accuracy 8.5 m, 01:22:33 UTC) reads back as 30.045556, 31.235556, 8.5 m and
+  `2026-12-13T01:22:33Z`. A date without a time gives a coordinate and no fix time
+  rather than midnight. A camera that recorded no accuracy gives None.
+* The map page, driven headlessly on a seeded database: 2 positioned records, metrics
+  read "Fixes with an accuracy 1", the four filters render, the hollow/filled caption
+  is on the page, 0 exceptions.
+* The printed PDF carries `30.050000, 31.240000, from the device, accuracy 6.0 m,
+  precise, fixed at 2026-12-13T01:00:00Z`.
+
+Not done, and said so in the interface: there is no live browser geolocation button.
+The two hand-rolled Streamlit components already in this repository do not render in
+this Streamlit version (the live camera and the canvas annotator, both recorded in the
+testing report), so a geolocation component would be a third feature that cannot be
+verified here. A device fix can be recorded through the API, which is what an Android
+client would use. `docs/ACADEMIC.md` lists this as a limitation.
+
 ## A backup page, and a bundle that moves records between machines (2026-12-13)
 
 **The page.** `app/backup_page.py` puts the backup actions where he can reach them
@@ -318,6 +366,8 @@ exists for it.
 | 1 | Photo quality on the record | Tested | `quality_status` and `quality_json` on the inspection row, measured in `app/pipeline.py`; flagged and usable both covered |
 | 2 | Backup and restore page | Tested | `app/backup_page.py` in the navigation; backup, verify, download, typed-confirmation restore, retention; exercised headlessly |
 | 2 | Bundle sync (one-way) | Tested | `app/sync.py`, `tests/test_sync.py` (12 tests): identity by `record_uid`, adds only, dry run, rejects a foreign file. Not done: two-way sync, conflict handling, reviews/alerts/surveys/roads |
+| 1 | GPS accuracy and fix time | Tested | Two additive columns, EXIF accuracy and GPS timestamp read from the photo, API fields, `fix` line on the result page, in the PDF and in the API response. `tests/test_gps_fix.py`, including a real JPEG round trip |
+| 1 | Map filters | Tested | Severity, class, district and period on `geo_points`; the map draws judged fixes filled and unjudged ones hollow; GeoJSON export follows the filter. No live browser geolocation button |
 | 1 | Uncertainty | Not Started | - |
 
 ## Stage log

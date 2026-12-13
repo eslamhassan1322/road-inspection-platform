@@ -239,12 +239,21 @@ takes a fix) a live position - and each record keeps which of those it came from
 An inspection without a coordinate is a normal record: it is counted on the map page
 and left off the map, never placed by guesswork.
 
+A coordinate also carries what is known about how good it is: the horizontal accuracy
+in metres when the camera or device recorded one, and the time the fix was taken (read
+from the photo's EXIF GPS timestamp). Both are optional and both are stored as absent
+when nobody recorded them, never as a comfortable default. The map draws a record with
+a recorded accuracy as a filled marker and one without as a hollow marker of the same
+colour, and its table says "not recorded" rather than leaving a blank that reads as
+fine. The accuracy bands - 10 m or better, 10 to 50, 50 to 200, worse than 200 - are
+this project's own words, not a surveying standard.
+
 ## 13. Web Application Implementation
 
-Seventeen pages are in the navigation: Dashboard, Map and location, Road condition
+Eighteen pages are in the navigation: Dashboard, Map and location, Road condition
 index, Road trends, Roads and segments, Review, Risk alerts, Labelling (Egyptian set),
 Survey mode, New inspection, Camera snapshot, Video (optional), History, Reports,
-Threshold trade-off, Model card and About. An eighteenth page, Live camera, is written but hidden behind a flag because its
+Threshold trade-off, Model card, Backup and sync, and About. An eighteenth page, Live camera, is written but hidden behind a flag because its
 component does not render in this Streamlit version; that is recorded in the testing
 report rather than presented as a working feature.
 
@@ -449,7 +458,16 @@ What has not been demonstrated and must be measured by you:
 8. **The photo-quality thresholds are this project's own**, not a standard, and a
    flagged photo is still analysed: the warning is advisory, and it is now stored
    with the record so a report can show it.
-9. **Not a substitute for professional assessment.** The platform supports
+9. **There is no live geolocation button in the browser interface.** A coordinate
+   can come from a photo's EXIF block, from typing, from pasting a Maps link, or
+   from a device through the API; it cannot yet be captured by pressing a button on
+   the page, because the hand-rolled Streamlit components in this repository do not
+   render in the Streamlit version deployed here. The record and the API are ready
+   for a device fix; the capture control is not built.
+10. **The accuracy bands are this project's words, not a surveying standard.** They
+   say 10 m or better, 10 to 50, 50 to 200, worse than 200, which is enough to
+   separate "this pothole" from "this neighbourhood" and no more.
+11. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

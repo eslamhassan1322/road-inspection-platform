@@ -21,6 +21,7 @@ import io
 import json
 from datetime import datetime, timezone
 
+from app import geo
 from app.inference import class_description
 
 CSV_HEADER = [
@@ -154,6 +155,16 @@ def build_pdf(inspection: dict, annotated_image_bytes: bytes | None = None) -> b
         ["Model weights", str(inspection.get("model_weights", "not recorded"))],
         ["Confidence / IoU thresholds", f"{inspection.get('conf_threshold')} / {inspection.get('iou_threshold')}"],
         ["Inference image size", f"{inspection.get('imgsz')} px"],
+        [
+            "Coordinate",
+            geo.describe_fix(
+                inspection.get("latitude"),
+                inspection.get("longitude"),
+                inspection.get("gps_accuracy_m"),
+                inspection.get("gps_source"),
+                inspection.get("gps_fixed_at"),
+            ),
+        ],
     ]
     meta_table = Table(meta_rows, colWidths=[52 * mm, 116 * mm])
     meta_table.setStyle(
