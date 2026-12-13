@@ -4,6 +4,18 @@ Why it exists: a list of defects per road is hard to rank and impossible to budg
 against. An index turns "this road has 34 cracks and a pothole" into a number a
 maintenance planner can sort, with the arithmetic visible so it can be argued with.
 
+**Three levels, and they are not interchangeable.** A *frame* score comes from one
+photo, a *survey* score from one pass along a road, and a *road* score from every
+inspection of that road. The arithmetic is identical at all three levels - only the
+amount of evidence behind it differs - so the labels do the work of saying which one
+you are looking at. A single photo is not a road: the index averages the defect load
+across the inspections it is given, so one frame returns that frame's number, which is
+useful for triage and is not a condition for kilometres of carriageway. A road score
+is therefore marked **provisional** until there are at least
+``MIN_INSPECTIONS_FOR_ROAD`` inspections on at least ``MIN_DISTINCT_DAYS`` different
+days. Those two numbers are this project's own, chosen so one visit cannot become a
+road's condition on the strength of a single afternoon.
+
 **This is a project-defined index, not a certified engineering standard.** It is
 built from this project's own severity rule and has not been calibrated against the
 Egyptian Road Condition Survey, the PCI, the IRI or any other published scale. The
@@ -35,6 +47,8 @@ written down instead of buried in a constant.
 
 from __future__ import annotations
 
+from datetime import date
+
 CLASS_WEIGHTS = {"D00": 1.0, "D10": 1.2, "D20": 1.5, "D40": 2.0}
 
 # Component weights. They sum to 1.0; a test asserts it.
@@ -51,6 +65,112 @@ BANDS = [
     (25.0, 49.99, "Poor"),
     (0.0, 24.99, "Critical"),
 ]
+
+
+# -- the three levels and the coverage rule ----------------------------------
+LEVELS = ("frame", "survey", "road")
+LEVEL_LABEL = {
+    "frame": "frame score: one photo",
+    "survey": "survey score: one pass along a road",
+    "road": "road score: every inspection of that road",
+}
+
+# What a road score needs before it is called one. Both numbers are this project's
+# own, and they are printed wherever a provisional score is shown.
+MIN_INSPECTIONS_FOR_ROAD = 3
+MIN_DISTINCT_DAYS = 2
+
+# The sentence that teaches the limit. It is not an apology for the data: it says what
+# the index can and cannot be computed from.
+ONE_PHOTO_IS_NOT_A_ROAD = (
+    "One photo cannot score a road. The index averages the defect load across the inspections it is given, so a "
+    "single frame returns that frame's number: enough to triage one report, not a condition for a road that runs "
+    "for kilometres. A road score needs evidence from more than one visit, because damage that fills one frame can "
+    "be one local defect."
+)
+
+
+def _day(inspection: dict) -> str:
+    """The UTC date of an inspection, or "" when the stored timestamp has no usable date.
+
+    A malformed or missing timestamp must not invent a day: the coverage rule counts
+    days to decide whether a road has been visited more than once, and a made-up date
+    would let one visit pass as two.
+    """
+    stamp = str(inspection.get("created_at") or "")
+    if len(stamp) < 10:
+        return ""
+    candidate = stamp[:10]
+    try:
+        date.fromisoformat(candidate)
+    except ValueError:
+        return ""
+    return candidate
+
+
+def coverage(inspections: list[dict]) -> dict:
+    """How much evidence stands behind a score, and what that means.
+
+    Counts the inspections, the distinct days they were taken on, the span in days and
+    the surveys they belong to, then says whether that is enough to call the result a
+    road score.
+    """
+    count = len(inspections)
+    days = sorted({day for day in (_day(item) for item in inspections) if day})
+    surveys = {item.get("survey_id") for item in inspections if item.get("survey_id") is not None}
+    span = 0
+    if len(days) >= 2:
+        first, last = date.fromisoformat(days[0]), date.fromisoformat(days[-1])
+        span = (last - first).days
+
+    enough_inspections = count >= MIN_INSPECTIONS_FOR_ROAD
+    enough_days = len(days) >= MIN_DISTINCT_DAYS
+    usable = enough_inspections and enough_days
+
+    needs = []
+    if not enough_inspections:
+        needs.append(f"at least {MIN_INSPECTIONS_FOR_ROAD} inspections (found {count})")
+    if not enough_days:
+        needs.append(f"inspections on at least {MIN_DISTINCT_DAYS} different days (found {len(days)})")
+
+    photo_word = "photo" if count == 1 else "photos"
+    day_word = "day" if len(days) == 1 else "days"
+    return {
+        "inspections": count,
+        "distinct_days": len(days),
+        "span_days": span,
+        "surveys": len(surveys),
+        "level": "usable" if usable else "insufficient",
+        "provisional": not usable,
+        "headline": f"{count} {photo_word} on {len(days)} {day_word}",
+        "needs": " and ".join(needs) if needs else "",
+        "teaching": ONE_PHOTO_IS_NOT_A_ROAD if count <= 1 else "",
+    }
+
+
+def frame_score(inspection: dict) -> dict:
+    """The index for one photo. Not a road score, and labelled as such."""
+    result = score_road([inspection])
+    if result is None:
+        return None
+    result["level"] = "frame"
+    result["level_label"] = LEVEL_LABEL["frame"]
+    result["provisional"] = True
+    result["coverage"] = coverage([inspection])
+    return result
+
+
+def survey_score(inspections: list[dict]) -> dict:
+    """The index for one pass along a road: the photos of a single survey."""
+    result = score_road(inspections)
+    if result is None:
+        return None
+    result["level"] = "survey"
+    result["level_label"] = LEVEL_LABEL["survey"]
+    result["coverage"] = coverage(inspections)
+    # A survey is still not a road: several passes are what a road score is for.
+    result["provisional"] = True
+    return result
 
 
 def band_for(score: float) -> str:
@@ -96,9 +216,18 @@ def score_road(inspections: list[dict]) -> dict | None:
     }
     total = sum(components[name] * weight for name, weight in COMPONENT_WEIGHTS.items())
     score = round(max(0.0, min(100.0, total)), 1)
+    # The number is computed exactly as it always was. What is new is the label: a score
+    # from one visit is provisional, and the interface says so rather than presenting it
+    # as a road's condition.
+    evidence = coverage(inspections)
     return {
         "score": score,
         "band": band_for(score),
+        "level": "road",
+        "level_label": LEVEL_LABEL["road"],
+        "coverage": evidence,
+        "provisional": evidence["provisional"],
+        "label": "provisional road score" if evidence["provisional"] else "road score",
         "components": {name: round(value, 1) for name, value in components.items()},
         "inspections": count,
         "mean_weighted_load": round(mean_load, 2),
@@ -119,5 +248,7 @@ def explain() -> list[str]:
         "Consistency component = 100 - (worst severity - mean severity)",
         "Index = sum of each component times its weight, clamped to 0-100",
         "Bands: 90-100 Excellent, 75-89 Good, 50-74 Fair, 25-49 Poor, 0-24 Critical",
+        f"A road score is provisional until it has {MIN_INSPECTIONS_FOR_ROAD} inspections on "
+        f"{MIN_DISTINCT_DAYS} different days",
         "This is a project-defined index, not a certified engineering standard.",
     ]

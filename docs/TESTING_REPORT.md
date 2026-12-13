@@ -7,15 +7,15 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 151 passed
+## 1. Unit tests - 276 passed
 
 ```
 python -m pytest tests -q
-151 passed, 3 warnings in 5.7s
+276 passed, 3 warnings in 8.3s
 ```
 
-The count grows with the suite: 106 of these were the web application's tests before
-the API and backup work, and the rest are listed at the end of the table below.
+The count grows with the suite: 106 of these were the web application's tests before the
+API and backup work, and the rest are listed in the tables below.
 
 | File | What it pins down |
 | --- | --- |
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 178 passed, 3 warnings, 5.7 s |
+| Unit tests | `python -m pytest tests -q` - 276 passed, 3 warnings, 8.3 s (count as of the frame/survey round) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -166,6 +166,8 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | Defect register page | Driven headlessly on a seeded database: 19 pages, 0 exceptions, counts New 1 and Existing 1 from three inspections |
 | Confidence bands | 12 unit tests in `tests/test_confidence_band.py`: the thresholds, the CSV column, the PDF, and the "not a risk score" note |
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
+| Score levels, unit tests | 15 tests in `tests/test_rci_levels.py`: two exact pre-change scores are pinned (99.4 and 31.2) so the formula cannot drift, a frame score equals the road score over the same single record, coverage counts inspections/days/span/surveys, 1 photo and 2 inspections and 3-on-one-day all stay provisional, 3 on 2 days is a road score, a malformed timestamp does not invent a day, the three labels are distinct, and the teaching sentence contains no apology |
+| Score levels, headless page | Driven headlessly on a seeded database (one road with 1 photo, one with 3 photos on 2 days): 19 pages, **0 exceptions**; the page printed `1 of 2 road scores are provisional` with the reason, the ranking table carried `score type` = `provisional road score` / `road score` and `evidence` = `1 photo on 1 day` / `3 photos on 2 days`, and the levels section put `road score: every inspection of that road` (91.0) next to `frame score: one photo (inspection 1)` (91.0) |
 
 Not tested: the video page in a browser (its summary and storage were exercised
 directly), real road footage, Windows, and any multi-user behaviour.

@@ -1231,7 +1231,7 @@ def road_profiles(db_path: Path | str | None = None) -> list[dict]:
     with connect(db_path) as connection:
         inspections = connection.execute(
             """
-            SELECT id, location_key, location, severity_score, detection_count, created_at
+            SELECT id, location_key, location, severity_score, detection_count, created_at, survey_id
             FROM inspections
             ORDER BY id
             """
@@ -1266,6 +1266,7 @@ def road_profiles(db_path: Path | str | None = None) -> list[dict]:
                 "severity_score": float(row["severity_score"] or 0.0),
                 "created_at": row["created_at"],
                 "detection_count": int(row["detection_count"] or 0),
+                "survey_id": row["survey_id"],
             }
         )
     return sorted(roads.values(), key=lambda road: road["location_key"])

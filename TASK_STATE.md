@@ -2,6 +2,47 @@
 
 Updated after every major stage. Newest entry first.
 
+## Frame, survey and road: what a score is made of (2026-12-13)
+
+The audit's Road Condition Index item, taken from the shortlist the project owner
+approved (option A: the frame-versus-survey distinction and the coverage warning).
+
+**What was wrong.** The index averaged every inspection of a road into one 0-100 number
+and presented it as that road's condition. Two things followed. One photo of one pothole
+produced a "road score" that looked no different on screen from a score built out of a
+year of visits. And nothing on the page said how much evidence stood behind a number, so
+a provisional figure could be quoted as though it were a measured condition.
+
+**What it is now.** The arithmetic is unchanged - the same four weighted components, the
+same bands, the same score for the same input. `tests/test_rci_levels.py` pins two exact
+values produced before this change (99.4 for a clean record, 31.2 for a damaged one) so
+that any future edit to the formula fails a test instead of quietly redefining a number
+someone may already have quoted. What is new is the label and the evidence behind it:
+
+* three levels, one arithmetic: `frame_score` for one photo, `survey_score` for one pass
+  along a road, `score_road` for every inspection of that road. Each returns `level`,
+  `level_label`, `coverage`, `provisional` and `label`.
+* `coverage()` counts the inspections, the distinct days, the span in days and the
+  surveys they belong to, and names what is missing when there is not enough.
+* a road score is **provisional** until it has `MIN_INSPECTIONS_FOR_ROAD = 3` inspections
+  on `MIN_DISTINCT_DAYS = 2` different days. Both numbers are this project's own and
+  nothing validates them; `docs/ACADEMIC.md` limitation 12 says so.
+* the page carries a warning naming how many road scores are provisional and why, adds
+  `score type` and `evidence` columns to the ranking table, and a section that puts one
+  road's frame, survey and road scores side by side so the difference is visible rather
+  than asserted.
+
+**Deliberate behaviour change, named.** A score that was called "road score" is now
+called "provisional road score" when fewer than 3 inspections on 2 days stand behind it.
+The number itself did not move, and no stored score is rewritten: the label is derived at
+read time from the inspections. Anyone who quoted a number quoted the same number; what
+they did not have was the evidence count, which is now printed next to it.
+
+**Not measured.** Whether 3 inspections on 2 days is the right threshold. It is a
+defensible minimum for one developer's project, not a validated one: nothing here
+measures how many visits a road needs before its index predicts a surveyor's rating.
+
+
 ## The defect register: is this the same pothole? (2026-12-13)
 
 The audit's item 17, with item 19 riding along. This change touches more than any

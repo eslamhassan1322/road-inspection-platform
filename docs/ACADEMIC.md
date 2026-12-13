@@ -449,6 +449,45 @@ score, not a probability that the damage is real, and not a priority: severity a
 priority are separate documented rules in ``app/severity.py``, and the interface says so
 next to the table.
 
+## 13i. Frame, survey and road: the same arithmetic on different evidence
+
+The Road Condition Index is one formula - four weighted components, weighted by road
+type, clamped to 0-100 and banded - but it is asked to answer three different questions,
+and until this change it answered them with the same words.
+
+A **frame score** answers "how bad does this photo look". A **survey score** answers
+"how bad was this pass along the road". A **road score** answers "what is the condition
+of this road". The arithmetic is identical at all three levels, and that is deliberate:
+the same number means the same thing about the same evidence, so a reader who learns the
+formula once can check any of the three. What differs is how much evidence the number
+rests on, and that is what the labels carry:
+
+* `rci.frame_score(record)` - one inspection, always provisional;
+* `rci.survey_score(records)` - the inspections of one survey, always provisional,
+  because one pass along a road is still one afternoon;
+* `rci.score_road(records)` - every inspection of a road, provisional until the coverage
+  rule below is met.
+
+**The coverage rule.** A road score is called a road score only when at least three
+inspections on at least two different days stand behind it. Below that it is a
+*provisional road score*, and the interface says how many inspections and how many days
+it has and what is missing. The rule exists because the index averages defect load
+across the inspections it is given: damage that fills one frame can be a single local
+defect, and one afternoon is one visit however many photos were taken. Counting distinct
+days as well as inspections is what stops a burst of shots at one pothole from becoming a
+road's condition.
+
+**Why the number is not changed.** A score is a function of the records, and the records
+did not change. The level is derived when the score is read, so no stored score is
+rewritten and no record's number moves. The distinction is carried in `level`,
+`level_label`, `coverage`, `provisional` and `label`, and the interface shows
+`score type` and `evidence` beside every row of the ranking.
+
+**What this is not.** It is not a change to what the index measures, and it is not
+evidence that three inspections on two days is the right threshold. That number is this
+project's own minimum, chosen so that a single visit cannot pass as a road's condition;
+limitation 12 records that it is not validated.
+
 ## 14. Results and Discussion
 
 What has been demonstrated:
@@ -515,7 +554,12 @@ What has not been demonstrated and must be measured by you:
 10. **The accuracy bands are this project's words, not a surveying standard.** They
    say 10 m or better, 10 to 50, 50 to 200, worse than 200, which is enough to
    separate "this pothole" from "this neighbourhood" and no more.
-11. **Not a substitute for professional assessment.** The platform supports
+11. **The coverage rule that separates a provisional road score from a road score is
+    this project's own**, three inspections on two different days, and it is not
+    validated: nothing in this project measures how many visits a road needs before its
+    index agrees with a surveyor's rating. It is a floor that stops one afternoon
+    becoming a road's condition, and the interface prints it wherever the score appears.
+12. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work
