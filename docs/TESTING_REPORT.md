@@ -7,12 +7,15 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 104 passed
+## 1. Unit tests - 151 passed
 
 ```
 python -m pytest tests -q
-104 passed, 1 warning in 2.2s
+151 passed, 3 warnings in 5.7s
 ```
+
+The count grows with the suite: 106 of these were the web application's tests before
+the API and backup work, and the rest are listed at the end of the table below.
 
 | File | What it pins down |
 | --- | --- |
@@ -24,6 +27,9 @@ python -m pytest tests -q
 | `tests/test_priority.py` | The three road-type multipliers; priority is severity times the multiplier; the cap at 100; an unknown road type falls back to local. |
 | `tests/test_database.py` (added) | Location key normalisation; priority and road type stored; the defect register records open defects and counts them; an inspection with no location adds nothing; linking resolves a class the newer frame no longer finds and keeps a class it still finds; the earlier record is marked resolved only when nothing remains; the location picker lists a normalised duplicate once. |
 | `tests/test_inference.py` | Missing weights report unavailable with a reason; prediction raises instead of returning an invented result. |
+| `tests/test_api.py` | Authentication and scopes, the fail-closed configuration, upload type and size limits, the coordinate rules, the stored record and its `created_by` attribution, all three report formats, and the read endpoints on an empty database. Two of these run the real checkpoint. |
+| `tests/test_pipeline.py` | The single image-to-record path: a record is stored and returned, images are kept only on request, no detections is a real Low result, a coordinate is stored with its source, and the page does not define its own copy of the function. |
+| `tests/test_backup.py` | A copy is verified by opening it, two copies in one second do not collide, restore needs confirmation and keeps the file it replaces, a bad copy is refused before the live database is touched, prune keeps the newest, and an additive schema change copies the old database first. |
 
 ## 2. Data pipeline on a synthetic dataset
 
