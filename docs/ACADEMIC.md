@@ -713,7 +713,13 @@ What has not been demonstrated and must be measured by you:
     inherits both the severity rule and that choice, and a segment's position can change when
     somebody reclassifies its road type. The page prints the rule and the record behind each
     position for that reason, and computes no per-kilometre figure.
-17. **Not a substitute for professional assessment.** The platform supports
+17. **A confidence band depends on the installation's thresholds.** The band thresholds are
+    settings, so two installations can band the same confidence differently. Each record stores
+    the thresholds it was analysed under and is read with them, so a stored band never changes
+    meaning, but two records from different installations are not comparable until their stamps
+    are compared. The review state is a queue hint built on those bands and on the stored quality
+    verdict, and it is not a probability and not a priority.
+18. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

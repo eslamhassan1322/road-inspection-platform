@@ -313,6 +313,37 @@ CREATE INDEX IF NOT EXISTS idx_sync_conflicts_subject ON sync_conflicts(subject_
 -- A contested subject is one where two machines disagreed. It is not an error and not
 -- a resolved value: it is a thing a person has to settle. Contested detections are kept
 -- out of the training export until they are.
+-- Installation settings that change what a stored number means, with an append-only history.
+-- A threshold that can move without a record of who moved it is how a project loses the
+-- ability to explain its own past, so the history is written on every change and never edited.
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    key        TEXT NOT NULL,
+    from_value TEXT,
+    to_value   TEXT NOT NULL,
+    changed_by TEXT NOT NULL,
+    changed_at TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS settings_events_append_only_update
+BEFORE UPDATE ON settings_events
+BEGIN
+    SELECT RAISE(ABORT, 'settings_events is append-only: a threshold change is never rewritten');
+END;
+
+CREATE TRIGGER IF NOT EXISTS settings_events_append_only_delete
+BEFORE DELETE ON settings_events
+BEGIN
+    SELECT RAISE(ABORT, 'settings_events is append-only: a threshold change is never deleted');
+END;
+
 CREATE TABLE IF NOT EXISTS sync_contested (
     subject_uid TEXT PRIMARY KEY,
     table_name  TEXT NOT NULL,
@@ -438,6 +469,7 @@ _ADDED_COLUMNS = [
     ("priority_score", "REAL"),
     ("location_key", "TEXT"),
     ("backfilled_at", "TEXT"),
+    ("bands_json", "TEXT"),
     ("linked_inspection_id", "INTEGER"),
     ("status", "TEXT NOT NULL DEFAULT 'open'"),
     ("resolved_at", "TEXT"),
@@ -956,8 +988,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, privacy_json, record_uid, gps_accuracy_m, gps_fixed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, privacy_json, record_uid, gps_accuracy_m, gps_fixed_at, bands_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -999,6 +1031,7 @@ def save_inspection(
                 record_uid,
                 record.get("gps_accuracy_m"),
                 record.get("gps_fixed_at"),
+                record.get("bands_json"),
             ),
         )
         inspection_id = int(cursor.lastrowid)

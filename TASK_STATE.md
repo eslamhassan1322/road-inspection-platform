@@ -2,6 +2,41 @@
 
 Updated after every major stage. Newest entry first.
 
+## Confidence categories: a queue hint, and thresholds that are settings (2026-12-13)
+
+The audit's item 19 was open on two points: no "Needs review" category, and the band thresholds
+were constants. Both are closed, and neither touches the review flow.
+
+**The band is untouched.** High, Medium and Low still say only how sure the detector was about a
+box, and the sentence saying it is not a risk score is still beside them.
+
+**A review state sits beside it** (`app/review_state.py`). It is a queue hint, and it names which
+of three stated conditions fired rather than saying "needs review" and stopping: the confidence
+band is Low, the photo failed the quality gate the project already applies, or the class is one
+the trained model cannot support (the Egyptian export measured D10 and D20 as unsupported; the
+list is a setting so it can follow the model). It changes no band, no severity and no priority,
+and the rule is deliberately closed: a fourth condition gets written down here first.
+
+**The thresholds are settings** (`app/settings.py`). The shipped 0.70 and 0.45 are the defaults;
+they are edited on the Threshold trade-off page behind `settings.manage`, and every change is
+appended to `settings_events` with the name of the person who made it - the same append-only
+shape as the defect history, with triggers that refuse an update or a delete. Every record stamps
+`bands_json`, so a band computed at 0.60 is still read at 0.60 after the installation moves to
+0.70, and the report says which thresholds it used. Every page that shows a band carries the
+banner when they are not the shipped ones.
+
+**Verified.** 473 tests pass, 1 skipped (9 new in `tests/test_band_settings.py`: defaults, the
+name requirement, the range and ordering refusals, the append-only trigger, the band at other
+thresholds, each review-state condition and the combination, the promise that the review state
+moves nothing, the per-record stamp, and the CSV carrying each record's thresholds). In a
+browser: the History page shows the banner and the two new columns, with a D10 at 62% reading
+**High** because the record was stamped at 0.60/0.40, and the Threshold trade-off page shows the
+current values, the editor and the history with both changes against "Eslam".
+
+**Not demonstrated.** The band thresholds are drawn as vertical lines on the same axes as the
+measured curve, but this checkout has no `eval/results/threshold_sweep.json`, so there is no
+curve to draw them on yet.
+
 ## Demo data in the local database
 
 `data/app/inspections.db` is gitignored and is what the screenshots are taken against. Some of

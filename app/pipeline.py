@@ -23,7 +23,7 @@ from PIL import Image
 
 import json
 
-from app import database, privacy, quality, severity, versions, visualise
+from app import database, privacy, quality, severity, settings, versions, visualise
 from app.inference import DamageDetector
 
 
@@ -98,6 +98,14 @@ def run_inspection(
     annotated = visualise.draw_detections(image, detections)
 
     detection_dicts = [item.as_dict(image.width, image.height) for item in detections]
+    # The band thresholds in force at this moment, read once and stamped on the record: a band
+    # read later under different settings would otherwise silently mean something else.
+    _bands = settings.thresholds()
+    band_stamp = {
+        "high": _bands.get("high"),
+        "medium": _bands.get("medium"),
+        "unsupported_classes": list(_bands.get("unsupported_classes", ())),
+    }
     record = {
         "source_type": source_type,
         "source_name": source_name,
@@ -128,6 +136,9 @@ def run_inspection(
         "segment_id": segment_id,
         "created_by": created_by,
         "quality_status": "usable" if quality_report.get("ok") else "flagged",
+        # The band thresholds in force at this moment, stamped on the record: a band read later
+        # under different settings would otherwise silently mean something else.
+        "bands_json": json.dumps(band_stamp, sort_keys=True),
         "quality_json": json.dumps(quality_report, sort_keys=True),
     }
     # What produced this record, stamped at save time: application build, model and

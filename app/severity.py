@@ -130,27 +130,46 @@ CONFIDENCE_NOTE = (
 )
 
 
-def confidence_band(confidence: float | None) -> str:
-    """High, Medium or Low for one detection's confidence."""
+def band_thresholds(high: float | None = None, medium: float | None = None) -> tuple[float, float]:
+    """The two thresholds to band with, defaulting to the shipped ones.
+
+    An installation can change them (``app/settings.py``), and a stored record carries the
+    thresholds it was analysed under, so this function has to accept both rather than reaching
+    for a module constant and silently reading an old band with new numbers.
+    """
+    shipped_high, shipped_medium = CONFIDENCE_BANDS[0][0], CONFIDENCE_BANDS[1][0]
+    high = shipped_high if high is None else float(high)
+    medium = shipped_medium if medium is None else float(medium)
+    if not 0.0 < medium < high < 1.0:
+        raise ValueError("Band thresholds must satisfy 0 < medium < high < 1.")
+    return high, medium
+
+
+def confidence_band(confidence: float | None, high: float | None = None, medium: float | None = None) -> str:
+    """High, Medium or Low for one detection's confidence, at the given thresholds."""
     if confidence is None:
         return "Low"
     try:
         value = float(confidence)
     except (TypeError, ValueError):
         return "Low"
-    for threshold, name, _label in CONFIDENCE_BANDS:
-        if value >= threshold:
-            return name
+    high, medium = band_thresholds(high, medium)
+    if value >= high:
+        return "High"
+    if value >= medium:
+        return "Medium"
     return "Low"
 
 
-def confidence_band_label(confidence: float | None) -> str:
-    """The band with its range, for a table cell."""
-    band = confidence_band(confidence)
-    for _threshold, name, label in CONFIDENCE_BANDS:
-        if name == band:
-            return f"{band} ({label})"
-    return band
+def confidence_band_label(confidence: float | None, high: float | None = None, medium: float | None = None) -> str:
+    """The band with the range it was computed against, for a table cell."""
+    band = confidence_band(confidence, high=high, medium=medium)
+    high, medium = band_thresholds(high, medium)
+    if band == "High":
+        return f"High ({high * 100:.0f}% and above)"
+    if band == "Medium":
+        return f"Medium ({medium * 100:.0f}% to {high * 100:.0f}%)"
+    return f"Low (below {medium * 100:.0f}%)"
 
 
 

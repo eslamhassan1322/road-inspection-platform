@@ -21,6 +21,8 @@ from pathlib import Path
 
 import streamlit as st
 
+from app import settings
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SWEEP = REPO_ROOT / "eval" / "results" / "threshold_sweep.json"
 
@@ -32,6 +34,82 @@ def _load(path: Path) -> dict | None:
         return None
 
 
+
+def _band_settings_section() -> None:
+    """The band thresholds, their editor and their history.
+
+    Drawn whether or not a measured curve exists in this checkout: a setting nobody can change
+    because a measurement file is missing is not a setting.
+    """
+    bands = settings.thresholds()
+    st.divider()
+    st.markdown("##### Band thresholds in use")
+    st.markdown(
+        f"High at **{bands['high']:.2f}** and above, Medium from **{bands['medium']:.2f}** to "
+        f"{bands['high']:.2f}, Low below {bands['medium']:.2f}. "
+        + (
+            "These are the shipped defaults."
+            if bands["source"] == "default"
+            else "**These are not the shipped defaults (0.70 and 0.45).** Every page that shows a band says so, and "
+                 "every stored record keeps the thresholds it was analysed under, so an old band still means what "
+                 "it meant."
+        )
+    )
+    st.caption(
+        "A band describes the detector's confidence in a box and nothing else. Moving a threshold changes how many "
+        "detections are labelled High, Medium or Low; it changes no severity, no priority and no stored number. "
+        "Every change is recorded with the name of the person who made it."
+    )
+    with st.form("band-thresholds"):
+        columns = st.columns(3)
+        high_value = columns[0].number_input("High at or above", min_value=0.05, max_value=0.95,
+                                             value=float(bands["high"]), step=0.05, format="%.2f")
+        medium_value = columns[1].number_input("Medium at or above", min_value=0.05, max_value=0.95,
+                                               value=float(bands["medium"]), step=0.05, format="%.2f")
+        unsupported = columns[2].text_input("Classes the model cannot support", value=",".join(bands["unsupported_classes"]),
+                                            help="Comma-separated. The Egyptian export measured D10 and D20 as unsupported.")
+        changed_by = st.text_input("Changed by", value=_identity_name(), help="A change with no name is refused.")
+        submitted = st.form_submit_button("Save the band thresholds")
+    if submitted:
+        try:
+            settings.set_thresholds(high_value, medium_value, changed_by)
+            settings.set_unsupported_classes(unsupported, changed_by)
+        except settings.SettingsError as error:
+            st.error(str(error))
+        else:
+            st.success(f"Saved. The next analysis bands at High {high_value:.2f} and Medium {medium_value:.2f}.")
+            st.rerun()
+
+    history = settings.events()
+    if history:
+        st.markdown("##### Every change, with the name against it")
+        st.dataframe(
+            [
+                {
+                    "when": row["changed_at"],
+                    "setting": row["key"],
+                    "from": row["from_value"],
+                    "to": row["to_value"],
+                    "by": row["changed_by"],
+                }
+                for row in history
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        st.caption("No threshold has been changed on this installation, so there is nothing in the history yet.")
+
+
+def _identity_name() -> str:
+    """The signed-in name, or an empty box when the page is drawn without a session."""
+    try:
+        from app import auth
+
+        return auth.current_identity()["display_name"]
+    except Exception:
+        return ""
+
 def render(current_conf: float, sweep_path: Path | None = None) -> None:
     """Draw the measured precision/recall/F1 curve against the threshold."""
     path = sweep_path or DEFAULT_SWEEP
@@ -42,6 +120,7 @@ def render(current_conf: float, sweep_path: Path | None = None) -> None:
             "No threshold sweep has been measured in this checkout, so there is no curve to show. "
             "Run `python eval/threshold_sweep.py --data <data.yaml> --weights <best.pt>` and reload this page."
         )
+        _band_settings_section()
         return
 
     rows = payload["rows"]
@@ -77,6 +156,16 @@ def render(current_conf: float, sweep_path: Path | None = None) -> None:
         )
     figure.add_vline(x=current_conf, line_dash="dash", line_color="#666",
                      annotation_text=f"in use: {current_conf:.2f}", annotation_position="top")
+    # The band thresholds sit on the same axes as the measured curve, so a person moving them
+    # can see what they are trading: a High threshold further left labels more detections High,
+    # and the curve is the only evidence for what that costs.
+    bands = settings.thresholds()
+    for value, label, colour in (
+        (bands["high"], f'High band at {bands["high"]:.2f}', "#7b1fa2"),
+        (bands["medium"], f'Medium band at {bands["medium"]:.2f}', "#00838f"),
+    ):
+        figure.add_vline(x=value, line_dash="dot", line_color=colour,
+                         annotation_text=label, annotation_position="bottom")
     figure.update_layout(
         height=380,
         margin=dict(l=10, r=10, t=30, b=10),
@@ -114,6 +203,8 @@ def render(current_conf: float, sweep_path: Path | None = None) -> None:
         width="stretch",
         hide_index=True,
     )
+
+    _band_settings_section()
 
     nearest = min(rows, key=lambda row: abs(row["conf"] - current_conf))
     st.markdown(f"##### Per class at the measured threshold nearest the one in use ({nearest['conf']:.2f})")

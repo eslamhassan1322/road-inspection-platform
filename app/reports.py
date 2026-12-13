@@ -21,7 +21,9 @@ import io
 import json
 from datetime import datetime, timezone
 
-from app import geo
+import json
+
+from app import geo, settings as settings_module
 from app.inference import class_description
 from app.severity import confidence_band
 
@@ -37,12 +39,31 @@ CSV_HEADER = [
     "class_name",
     "confidence",
     "confidence_band",
+    "band_thresholds",
     "x1",
     "y1",
     "x2",
     "y2",
     "area_ratio",
 ]
+
+
+def _record_bands(inspection: dict) -> tuple[float, float, str]:
+    """The band thresholds this record was analysed under, and where they came from.
+
+    A stored band belongs to the thresholds in force when it was computed. Reading it with
+    today's settings would relabel old detections without changing a single number they were
+    derived from, so the record's own stamp wins and the report says which it used.
+    """
+    stamped = inspection.get("bands_json")
+    if stamped:
+        try:
+            parsed = json.loads(stamped)
+            return float(parsed["high"]), float(parsed["medium"]), "stamped on the record"
+        except (ValueError, KeyError, TypeError):
+            pass
+    current = settings_module.thresholds()
+    return float(current["high"]), float(current["medium"]), "this installation's settings"
 
 
 def build_csv(inspections: list[dict]) -> bytes:
@@ -69,8 +90,9 @@ def build_csv(inspections: list[dict]) -> bytes:
         ]
         detections = inspection.get("detections", [])
         if not detections:
-            writer.writerow(base + ["", "", "", "", "", "", "", "", ""])
+            writer.writerow(base + ["", "", "", "", "", "", "", "", "", ""])
             continue
+        high, medium, _source = _record_bands(inspection)
         for detection in detections:
             writer.writerow(
                 base
@@ -78,7 +100,8 @@ def build_csv(inspections: list[dict]) -> bytes:
                     detection.get("class_code", ""),
                     class_description(detection.get("class_code", "")),
                     round(float(detection.get("confidence", 0.0)), 4),
-                    confidence_band(detection.get("confidence")),
+                    confidence_band(detection.get("confidence"), high=high, medium=medium),
+                    f"{high:.2f}/{medium:.2f}",
                     round(float(detection.get("x1", 0.0)), 1),
                     round(float(detection.get("y1", 0.0)), 1),
                     round(float(detection.get("x2", 0.0)), 1),
@@ -207,8 +230,22 @@ def build_pdf(inspection: dict, annotated_image_bytes: bytes | None = None) -> b
     )
 
     detections = inspection.get("detections", [])
+    band_high, band_medium, band_source = _record_bands(inspection)
     story.append(Spacer(1, 5 * mm))
     story.append(Paragraph(f"Detections ({len(detections)})", styles["Heading3"]))
+    story.append(
+        Paragraph(
+            f"Confidence bands on this page are computed at High {band_high:.2f} and above and Medium "
+            f"{band_medium:.2f} to {band_high:.2f}, {band_source}."
+            + (
+                ""
+                if (band_high, band_medium) == (0.70, 0.45)
+                else " Those are not the thresholds the project ships with, so a band here is not the band "
+                     "another installation would print for the same confidence."
+            ),
+            small_style,
+        )
+    )
 
     if detections:
         table_data = [["#", "Class", "Description", "Confidence", "Band", "Box (x1, y1, x2, y2)", "Area of frame"]]
@@ -219,7 +256,7 @@ def build_pdf(inspection: dict, annotated_image_bytes: bytes | None = None) -> b
                     detection.get("class_code", ""),
                     class_description(detection.get("class_code", "")),
                     f"{float(detection.get('confidence', 0)) * 100:.1f}%",
-                    confidence_band(detection.get("confidence")),
+                    confidence_band(detection.get("confidence"), high=band_high, medium=band_medium),
                     f"{float(detection.get('x1', 0)):.0f}, {float(detection.get('y1', 0)):.0f}, "
                     f"{float(detection.get('x2', 0)):.0f}, {float(detection.get('y2', 0)):.0f}",
                     f"{float(detection.get('area_ratio', 0)) * 100:.2f}%",

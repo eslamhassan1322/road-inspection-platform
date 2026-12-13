@@ -27,6 +27,7 @@ Two rules run through the whole file:
 from __future__ import annotations
 
 import io
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,7 +60,9 @@ from app import (  # noqa: E402
     defects_page,
     rci_page,
     review_page,
+    review_state,
     risk_page,
+    settings,
     roads_page,
     trends_page,
     versions,
@@ -168,26 +171,71 @@ def validate_image(uploaded) -> tuple[Image.Image | None, str | None]:
     return image.convert("RGB"), None
 
 
-def detections_to_dataframe(detections: list[dict]) -> pd.DataFrame:
+def band_banner(thresholds: dict | None = None) -> None:
+    """Say it, on every page that shows a band, when the bands are not the shipped ones."""
+    notice = settings.band_notice(thresholds)
+    if notice:
+        st.warning(notice)
+
+
+def _record_thresholds(record: dict) -> dict:
+    """The band thresholds a stored record was analysed under, falling back to this installation's.
+
+    A band computed at 0.60 must not be read with 0.70 later, so the stamp travels with the
+    record and this is the only place that decides which numbers a stored band is shown with.
+    """
+    stamped = record.get("bands_json")
+    if stamped:
+        try:
+            parsed = json.loads(stamped)
+            return {
+                "high": float(parsed["high"]),
+                "medium": float(parsed["medium"]),
+                "unsupported_classes": tuple(parsed.get("unsupported_classes", ())),
+                "source": "stamped",
+            }
+        except (ValueError, KeyError, TypeError):
+            pass
+    return settings.thresholds()
+
+
+def detections_to_dataframe(
+    detections: list[dict],
+    thresholds: dict | None = None,
+    quality_status: str | None = None,
+) -> pd.DataFrame:
     """The detection table shown under every result.
 
     This table is the text alternative to the annotated image: the same boxes,
     labels and confidences, readable by a screen reader and copyable into a
     report.
+
+    Two columns were added for the audit's confidence item: the band, computed at the
+    thresholds in force (or the ones the stored record carries), and a review state that names
+    which condition put a detection in the queue. The review state is a hint, never a change to
+    the band, the severity or the priority.
     """
+    current = thresholds or settings.thresholds()
+    unsupported = current.get("unsupported_classes", ())
     if not detections:
         return pd.DataFrame(
-            columns=["#", "Class", "Description", "Confidence", "Confidence band", "Box (x1, y1, x2, y2)", "Area of frame"]
+            columns=["#", "Class", "Description", "Confidence", "Confidence band", "Review", "Why",
+                     "Box (x1, y1, x2, y2)", "Area of frame"]
         )
     rows = []
     for index, item in enumerate(detections, start=1):
+        state = review_state.review_state(
+            item, quality_status=quality_status, unsupported_classes=unsupported, thresholds=current
+        )
         rows.append(
             {
                 "#": index,
                 "Class": item["class_code"],
                 "Description": class_description(item["class_code"]),
                 "Confidence": f"{float(item['confidence']) * 100:.1f}%",
-                "Confidence band": severity.confidence_band(item["confidence"]),
+                "Confidence band": state["band"],
+                "Review": state["label"],
+                "Why": state["why"] or "-",
                 "Box (x1, y1, x2, y2)": (
                     f"{float(item['x1']):.0f}, {float(item['y1']):.0f}, "
                     f"{float(item['x2']):.0f}, {float(item['y2']):.0f}"
@@ -429,7 +477,14 @@ def render_result(result: dict) -> None:
         )
 
     st.markdown("#### " + tr("Detected damage"))
-    table = detections_to_dataframe(result["detections"])
+    _bands = settings.thresholds()
+    band_banner(_bands)
+    _quality_ok = (result.get("quality") or {}).get("ok")
+    table = detections_to_dataframe(
+        result["detections"],
+        thresholds=_bands,
+        quality_status="usable" if _quality_ok else "flagged",
+    )
     st.dataframe(table, hide_index=True, width="stretch")
     if table.empty:
         st.info("The model found no damage above the confidence threshold in this frame.")
@@ -609,7 +664,15 @@ def before_after_section(result: dict) -> None:
                 f'<div class="rip-kv"><span>Defects</span><span>{record["detection_count"]}</span></div>',
                 unsafe_allow_html=True,
             )
-            st.dataframe(detections_to_dataframe(record["detections"]), hide_index=True, width="stretch")
+            st.dataframe(
+                detections_to_dataframe(
+                    record["detections"],
+                    thresholds=_record_thresholds(record),
+                    quality_status=record.get("quality_status"),
+                ),
+                hide_index=True,
+                width="stretch",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -1615,6 +1678,7 @@ def page_history() -> None:
         return
 
     muted("Produced by: " + versions.describe(record) + ".")
+    band_banner(_record_thresholds(record))
     left, right = st.columns([1.2, 1])
     with left:
         if record["annotated_jpeg"]:
@@ -1624,7 +1688,15 @@ def page_history() -> None:
         else:
             muted("This record kept no image. Images are only stored when the inspector ticks the box, and the "
                   "detections below are the complete stored result.")
-        st.dataframe(detections_to_dataframe(record["detections"]), hide_index=True, width="stretch")
+        st.dataframe(
+            detections_to_dataframe(
+                record["detections"],
+                thresholds=_record_thresholds(record),
+                quality_status=record.get("quality_status"),
+            ),
+            hide_index=True,
+            width="stretch",
+        )
     with right:
         severity_badge(record["severity_level"], record["severity_score"])
         st.markdown(
@@ -1908,8 +1980,14 @@ def page_live(detector: DamageDetector, status: dict, conf: float, iou: float) -
             st.markdown(f"- {reason}")
         muted("Live frames are not stored. Use Camera snapshot to keep a record of this frame.")
 
-    st.dataframe(detections_to_dataframe([item.as_dict(image.width, image.height) for item in detections]),
-                 hide_index=True, width="stretch")
+    st.dataframe(
+        detections_to_dataframe(
+            [item.as_dict(image.width, image.height) for item in detections],
+            thresholds=settings.thresholds(),
+        ),
+        hide_index=True,
+        width="stretch",
+    )
 
 
 
