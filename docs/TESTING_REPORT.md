@@ -247,6 +247,15 @@ on more than one day).
 | The run | 30 test images per condition from the Egyptian export, 320 px, CPU: clean 0.0426, brightness x0.5 0.0225, brightness x1.6 0.0369, gaussian radius 2 0.0274, motion 15 px 0.0223, JPEG q30 0.0401, downscale half 0.0614, upscale 1.5 0.0500, rotation 5 degrees 0.0092 (mAP@0.5) |
 | What it is not | 30 images is a direction, not a measurement; the downscale result above clean is a subset artefact and is reported as one; the absolute numbers are low because the checkpoint is weak on Egyptian roads, not because of the transformations; inference at 320 px on CPU is not the application's setting. All of this is in `docs/ROBUSTNESS.md` |
 
+## 5i. Performance measurement (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| The harness | `eval/performance.py`: per-image latency after warm-up, median and 95th percentile, the preprocess/inference/post-process split, end-to-end video FPS with decoding, peak RAM from the process high-water mark, model size, and a TFLite check that reports absent rather than estimating |
+| The run | 20 real Egyptian test photos at 640 px on 1 CPU core: mean 228.2 ms, median 224.6 ms, **p95 249.5 ms**, 4.38 image/s. Video: 4.28 fps end to end over 40 frames. Peak RAM 522.4 MB, checkpoint 21.5 MB |
+| Hardware line | Linux 7.3.4 x86_64, 1 core, torch 2.14.1+cpu, CUDA False, ultralytics 8.4.236 |
+| Not measured | GPU latency (no GPU) and TFLite latency (no TFLite runtime installed); both named in `docs/PERFORMANCE.md` rather than estimated |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.

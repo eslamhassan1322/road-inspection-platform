@@ -2,6 +2,23 @@
 
 Updated after every major stage. Newest entry first.
 
+## Performance: what one CPU core actually does (2026-12-13)
+
+Section 9 asks for CPU and GPU inference time, mean and p95 latency, end-to-end video FPS
+including decoding, peak RAM, model size and TFLite latency, with the hardware always named.
+`eval/performance.py` measures the ones this machine can measure and reports the rest as
+absent with the reason.
+
+On this container - Linux 7.3.4 x86_64, 1 CPU core, CPU only, torch 2.14.1+cpu,
+ultralytics 8.4.236 - at the application's 640 px: mean **228.2 ms**,
+median 224.6 ms, p95 **249.5 ms**, 4.38 image/s over
+20 real Egyptian photos; **4.28 fps end to end** on video with
+decoding included; peak RAM **522.4 MB**; checkpoint 21.5 MB.
+
+GPU latency and TFLite latency are **not measured**: no GPU, and no TFLite runtime installed.
+`docs/PERFORMANCE.md` says so in those words rather than estimating either, and keeps the
+real-device gap open.
+
 ## Robustness: what a degraded photo does to the model (2026-12-13)
 
 Section 9 asks for controlled robustness testing - brightness, gaussian blur, motion blur,

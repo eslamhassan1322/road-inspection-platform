@@ -1,0 +1,40 @@
+{
+  "weights": "weights/best.pt",
+  "weights_bytes": 22520938,
+  "weights_mb": 21.5,
+  "hardware": {
+    "platform": "Linux 7.3.4",
+    "machine": "x86_64",
+    "python": "3.10.12",
+    "cpu_count": 1,
+    "torch": "2.14.1+cpu",
+    "cuda_available": false,
+    "ultralytics": "8.4.236",
+    "opencv": "5.1.0"
+  },
+  "tflite": "not measured: no TFLite runtime is installed in this environment (neither tflite_runtime nor tensorflow), and the .tflite export belongs to the Android build. Reported as absent rather than estimated.",
+  "cpu": {
+    "images": 20,
+    "imgsz": 640,
+    "mean_ms": 228.2,
+    "median_ms": 224.6,
+    "p95_ms": 249.5,
+    "min_ms": 215.8,
+    "max_ms": 251.6,
+    "stages_ms": {
+      "preprocess_mean": 0.0,
+      "inference_mean": 0.0,
+      "postprocess_mean": 0.0
+    },
+    "images_per_second": 4.38
+  },
+  "video": {
+    "clip": "/tmp/clip.mp4",
+    "frames": 40,
+    "seconds": 9.35,
+    "fps_end_to_end": 4.28,
+    "ms_per_frame": 233.7,
+    "imgsz": 640
+  },
+  "peak_ram_mb": 522.4
+}
