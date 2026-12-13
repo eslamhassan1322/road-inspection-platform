@@ -1,0 +1,227 @@
+{
+  "kernel": "road_damage_train",
+  "repo": "https://github.com/eslamhassan1322/road-inspection-platform",
+  "repo_commit": "a5342792b750ab0cecd79eee8b05d14e9cd63f99",
+  "started_at": "2026-12-11T21:41:22+00:00",
+  "deviations": [
+    "epochs 30 instead of the 60 in configs/kaggle.yaml: RDD2022 is about 47k labelled images, 70% of that is about 33k training images, about 2,060 iterations an epoch at batch 16, roughly 11 minutes of training plus about 1.5 minutes of validation per epoch on a single 16 GB T4. 60 epochs is therefore about 12-13 hours, at or past Kaggle's 12 hour GPU session cap; 30 epochs is about 6-6.5 hours. Everything else in the config is untouched, including patience 15.",
+    "internet enabled: the config fine-tunes from pretrained COCO weights (yolov8s.pt) that Ultralytics downloads on first use, so with internet off the run cannot start. The dataset is still attached as a kernel input.",
+    "the converted YOLO dataset is written to /kaggle/temp when it has room, because the repository's build_dataset.py copies the images (about 13 GB) rather than linking them; only the weights, metrics, curves and this log are copied into the saved output."
+  ],
+  "gpu": "Tesla T4",
+  "gpu_count": 2,
+  "torch": "2.11.0+cu130",
+  "ultralytics": "not installed",
+  "ultralytics_setup": "installed by the kernel",
+  "dataset_root": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries",
+  "xml_files": 38385,
+  "countries": [
+    "China_Drone",
+    "China_MotorBike",
+    "Czech",
+    "India",
+    "Japan",
+    "Norway",
+    "United_States"
+  ],
+  "country_dirs": {
+    "China_Drone": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/China_Drone/China_Drone",
+    "China_MotorBike": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/China_MotorBike/China_MotorBike",
+    "Czech": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/Czech/Czech",
+    "India": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/India/India",
+    "Japan": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/Japan/Japan",
+    "Norway": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/Norway/Norway",
+    "United_States": "/kaggle/input/datasets/gurunathan88/rdd2022/RDD2022/RDD2022_all_countries/United_States/United_States"
+  },
+  "images_found": 47420,
+  "free_gb": {
+    "/kaggle/working": 20.9
+  },
+  "dataset_output_note": "written to /kaggle/working (the roomiest scratch location, 20.9 GB free)",
+  "dataset_minutes": 115.0,
+  "dataset_distribution": {
+    "raw_dir": "/kaggle/working/rdd_staging",
+    "out_dir": "/kaggle/working/yolo",
+    "seed": 42,
+    "val_fraction": 0.15,
+    "test_fraction": 0.15,
+    "images": {
+      "train": 26863,
+      "val": 5761,
+      "test": 5761
+    },
+    "images_per_country": {
+      "train": {
+        "China_Drone": 1679,
+        "China_MotorBike": 1383,
+        "Czech": 1979,
+        "India": 5394,
+        "Japan": 7354,
+        "Norway": 5711,
+        "United_States": 3363
+      },
+      "val": {
+        "China_Drone": 361,
+        "China_MotorBike": 297,
+        "Czech": 425,
+        "India": 1156,
+        "Japan": 1576,
+        "Norway": 1225,
+        "United_States": 721
+      },
+      "test": {
+        "China_Drone": 361,
+        "China_MotorBike": 297,
+        "Czech": 425,
+        "India": 1156,
+        "Japan": 1576,
+        "Norway": 1225,
+        "United_States": 721
+      }
+    },
+    "boxes_per_class": {
+      "train": {
+        "D00": 18258,
+        "D10": 8248,
+        "D20": 7508,
+        "D40": 4484
+      },
+      "val": {
+        "D00": 3983,
+        "D10": 1780,
+        "D20": 1531,
+        "D40": 997
+      },
+      "test": {
+        "D00": 3775,
+        "D10": 1802,
+        "D20": 1577,
+        "D40": 1063
+      }
+    },
+    "images_without_boxes": {
+      "train": 10244,
+      "val": 2202,
+      "test": 2172
+    },
+    "box_conversion": {
+      "written": 55006,
+      "dropped": 1,
+      "unknown": 10705
+    },
+    "verification": {
+      "images_found": 47420,
+      "images_usable": 38385,
+      "issue_counts": {
+        "unknown_class": 10705,
+        "missing_xml": 9035,
+        "degenerate_box": 1
+      }
+    }
+  },
+  "train_minutes": 211.4,
+  "epochs_requested": 30,
+  "epochs_completed": 30,
+  "best_epoch_by_map50_95": {
+    "epoch": 30,
+    "map50_95": 0.28783
+  },
+  "eval_minutes": 1.9,
+  "test_metrics": {
+    "generated_at": "2026-12-12T03:10:43+00:00",
+    "weights": "/kaggle/working/repo/runs/train/road_damage/weights/best.pt",
+    "data": "/kaggle/working/yolo/data.yaml",
+    "split": "test",
+    "imgsz": 640,
+    "conf_threshold": 0.001,
+    "iou_threshold": 0.6,
+    "overall": {
+      "precision": 0.6181972920344113,
+      "recall": 0.536760028500432,
+      "f1": 0.5746075464288465,
+      "map50": 0.5682320907390773,
+      "map50_95": 0.2837974683336322
+    },
+    "per_class": [
+      {
+        "class_id": 0,
+        "class": "D00",
+        "description": "Longitudinal crack",
+        "precision": 0.6390792792686052,
+        "recall": 0.5655629139072847,
+        "f1": 0.6000778346440434,
+        "map50": 0.5960899562971287,
+        "map50_95": 0.32280678999304735
+      },
+      {
+        "class_id": 1,
+        "class": "D10",
+        "description": "Transverse crack",
+        "precision": 0.598989529877197,
+        "recall": 0.5388457269700333,
+        "f1": 0.5673280850312973,
+        "map50": 0.5549718672268441,
+        "map50_95": 0.2602502797081334
+      },
+      {
+        "class_id": 2,
+        "class": "D20",
+        "description": "Alligator crack",
+        "precision": 0.6513134815940115,
+        "recall": 0.6277678795213998,
+        "f1": 0.6393239643292405,
+        "map50": 0.6640623627008438,
+        "map50_95": 0.35578584658583906
+      },
+      {
+        "class_id": 3,
+        "class": "D40",
+        "description": "Pothole",
+        "precision": 0.5834068773978318,
+        "recall": 0.41486359360301034,
+        "f1": 0.4849072084588811,
+        "map50": 0.45780417673149254,
+        "map50_95": 0.1963469570475087
+      }
+    ]
+  },
+  "artifacts": [
+    "/kaggle/working/out/best.pt",
+    "/kaggle/working/out/results.csv",
+    "/kaggle/working/out/results.png",
+    "/kaggle/working/out/args.yaml",
+    "/kaggle/working/out/labels.jpg",
+    "/kaggle/working/out/confusion_matrix.png",
+    "/kaggle/working/out/confusion_matrix_normalized.png",
+    "/kaggle/working/out/BoxPR_curve.png",
+    "/kaggle/working/out/BoxF1_curve.png",
+    "/kaggle/working/out/BoxP_curve.png",
+    "/kaggle/working/out/BoxR_curve.png",
+    "/kaggle/working/out/dataset_data.yaml",
+    "/kaggle/working/out/class_distribution.json",
+    "/kaggle/working/out/dataset_report.md",
+    "/kaggle/working/out/eval/BoxF1_curve.png",
+    "/kaggle/working/out/eval/BoxPR_curve.png",
+    "/kaggle/working/out/eval/BoxP_curve.png",
+    "/kaggle/working/out/eval/BoxR_curve.png",
+    "/kaggle/working/out/eval/confusion_matrix.png",
+    "/kaggle/working/out/eval/confusion_matrix_normalized.png",
+    "/kaggle/working/out/eval/metrics.json",
+    "/kaggle/working/out/eval/metrics_table.md",
+    "/kaggle/working/out/eval/val/BoxF1_curve.png",
+    "/kaggle/working/out/eval/val/BoxPR_curve.png",
+    "/kaggle/working/out/eval/val/BoxP_curve.png",
+    "/kaggle/working/out/eval/val/BoxR_curve.png",
+    "/kaggle/working/out/eval/val/confusion_matrix.png",
+    "/kaggle/working/out/eval/val/confusion_matrix_normalized.png",
+    "/kaggle/working/out/eval/val/val_batch0_labels.jpg",
+    "/kaggle/working/out/eval/val/val_batch0_pred.jpg",
+    "/kaggle/working/out/eval/val/val_batch1_labels.jpg",
+    "/kaggle/working/out/eval/val/val_batch1_pred.jpg",
+    "/kaggle/working/out/eval/val/val_batch2_labels.jpg",
+    "/kaggle/working/out/eval/val/val_batch2_pred.jpg"
+  ],
+  "removed_copied_dataset_gb": 11.1,
+  "finished_at": "2026-12-12T03:10:48+00:00",
+  "wall_clock_minutes": 329.4
+}

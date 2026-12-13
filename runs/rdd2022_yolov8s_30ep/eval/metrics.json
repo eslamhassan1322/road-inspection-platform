@@ -1,0 +1,58 @@
+{
+  "generated_at": "2026-12-12T03:10:43+00:00",
+  "weights": "/kaggle/working/repo/runs/train/road_damage/weights/best.pt",
+  "data": "/kaggle/working/yolo/data.yaml",
+  "split": "test",
+  "imgsz": 640,
+  "conf_threshold": 0.001,
+  "iou_threshold": 0.6,
+  "overall": {
+    "precision": 0.6181972920344113,
+    "recall": 0.536760028500432,
+    "f1": 0.5746075464288465,
+    "map50": 0.5682320907390773,
+    "map50_95": 0.2837974683336322
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "class": "D00",
+      "description": "Longitudinal crack",
+      "precision": 0.6390792792686052,
+      "recall": 0.5655629139072847,
+      "f1": 0.6000778346440434,
+      "map50": 0.5960899562971287,
+      "map50_95": 0.32280678999304735
+    },
+    {
+      "class_id": 1,
+      "class": "D10",
+      "description": "Transverse crack",
+      "precision": 0.598989529877197,
+      "recall": 0.5388457269700333,
+      "f1": 0.5673280850312973,
+      "map50": 0.5549718672268441,
+      "map50_95": 0.2602502797081334
+    },
+    {
+      "class_id": 2,
+      "class": "D20",
+      "description": "Alligator crack",
+      "precision": 0.6513134815940115,
+      "recall": 0.6277678795213998,
+      "f1": 0.6393239643292405,
+      "map50": 0.6640623627008438,
+      "map50_95": 0.35578584658583906
+    },
+    {
+      "class_id": 3,
+      "class": "D40",
+      "description": "Pothole",
+      "precision": 0.5834068773978318,
+      "recall": 0.41486359360301034,
+      "f1": 0.4849072084588811,
+      "map50": 0.45780417673149254,
+      "map50_95": 0.1963469570475087
+    }
+  ]
+}
