@@ -708,12 +708,12 @@ What has not been demonstrated and must be measured by you:
     distance measured along it. The pass view names the case per segment. A record is placed
     only when its offset is within its own accuracy plus the segment's stated tolerance, and
     a segment without a stated tolerance places nothing.
-17. **The risk ranking orders stored priority scores; it measures no risk of its own.** Priority
+16. **The risk ranking orders stored priority scores; it measures no risk of its own.** Priority
     is severity multiplied by a road-type multiplier a person picks per record, so the order
     inherits both the severity rule and that choice, and a segment's position can change when
     somebody reclassifies its road type. The page prints the rule and the record behind each
     position for that reason, and computes no per-kilometre figure.
-16. **Not a substitute for professional assessment.** The platform supports
+17. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work
