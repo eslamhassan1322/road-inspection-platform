@@ -91,6 +91,34 @@ def average_precision(conf, is_tp, n_gt: int) -> float:
     return float(np.sum((mrec[idx + 1] - mrec[idx]) * mpre[idx + 1]))
 
 
+CONF_BINS = [(0.001, 0.01), (0.01, 0.05), (0.05, 0.1), (0.1, 0.25), (0.25, 0.5), (0.5, 1.001)]
+
+
+def confidence_summary(confs) -> dict:
+    """How confident the model was, for true positives or for every prediction.
+
+    A domain shift shows up here before it shows up in mAP: if the model still
+    fires but at 0.05 instead of 0.6, that is a calibration collapse, and the
+    histogram makes it visible.
+    """
+    if not confs:
+        return {'n': 0, 'histogram': {}, 'note': 'no predictions in this group'}
+    arr = np.asarray(confs, dtype=float)
+    hist = {}
+    for lo, hi in CONF_BINS:
+        n = int(((arr >= lo) & (arr < hi)).sum())
+        if n:
+            hist[f'{lo:g}-{min(hi, 1.0):g}'] = n
+    return {'n': int(arr.size),
+            'min': round(float(arr.min()), 4),
+            'p50': round(float(np.percentile(arr, 50)), 4),
+            'p90': round(float(np.percentile(arr, 90)), 4),
+            'p99': round(float(np.percentile(arr, 99)), 4),
+            'max': round(float(arr.max()), 4),
+            'mean': round(float(arr.mean()), 4),
+            'histogram': hist}
+
+
 def score_split(weights: Path, data_dir: Path, split: str, imgsz: int,
                 conf_floor: float = 0.001, batch: int = 8) -> dict:
     from ultralytics import YOLO
@@ -128,6 +156,7 @@ def score_split(weights: Path, data_dir: Path, split: str, imgsz: int,
         gts = {name: [b for b in boxes if b[0] in gt_cls] for name, boxes in per_image_gt.items()}
         preds[g].sort(key=lambda p: -p[1])
         aps = {}
+        tp_conf: list[float] = []
         for t in IOU_THRESHOLDS:
             taken = {name: set() for name in gts}
             is_tp = []
@@ -144,6 +173,8 @@ def score_split(weights: Path, data_dir: Path, split: str, imgsz: int,
                 else:
                     is_tp.append(0)
             aps[t] = average_precision([p[1] for p in preds[g]], is_tp, n_gt)
+            if t == 0.5:
+                tp_conf = [cf for (_, cf, _), hit in zip(preds[g], is_tp) if hit]
 
         # precision / recall / F1 at a fixed operating point and at best F1
         def prf_at(threshold: float):
@@ -176,7 +207,9 @@ def score_split(weights: Path, data_dir: Path, split: str, imgsz: int,
                           ap50=round(aps[0.5], 4),
                           ap50_95=round(float(np.mean([aps[t] for t in IOU_THRESHOLDS])), 4),
                           ap_per_iou={str(t): round(v, 4) for t, v in aps.items()},
-                          at_conf_0_25=prf_at(0.25), at_best_f1=best)
+                          at_conf_0_25=prf_at(0.25), at_best_f1=best,
+                          tp_confidence=confidence_summary(tp_conf),
+                          prediction_confidence=confidence_summary([p[1] for p in preds[g]]))
 
     return {
         'weights': str(weights),
