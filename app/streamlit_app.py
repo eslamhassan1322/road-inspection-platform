@@ -7,6 +7,7 @@ Run it from the repository root:
 The pages, in the order the sidebar shows them:
 
 * Dashboard        counts and charts built from the stored inspection records
+* Analytics        every headline number from all four analytics pages, in one place
 * New inspection   upload one image, run the model, read the result, save it
 * Video (optional) sample a video and inspect individual frames
 * History          every stored inspection, searchable, filterable, deletable
@@ -42,6 +43,7 @@ if str(REPO_ROOT) not in sys.path:
 from app import (  # noqa: E402
     camera,
     model_card_page,
+    analytics_page,
     config,
     database,
     i18n,
@@ -595,6 +597,30 @@ def before_after_section(result: dict) -> None:
                 unsafe_allow_html=True,
             )
             st.dataframe(detections_to_dataframe(record["detections"]), hide_index=True, width="stretch")
+
+
+# ---------------------------------------------------------------------------
+# page: analytics
+# ---------------------------------------------------------------------------
+
+def page_analytics() -> None:
+    """Every headline number from the four analytics pages, in one place.
+
+    The page itself lives in app/analytics_page.py and the arithmetic in
+    app/analytics.py; this function only supplies the header and the notice, so
+    the routing code stays readable.
+    """
+    page_header(
+        "Analytics",
+        "Every headline number in one place: inspections, defects, condition, geography, priority and activity.",
+    )
+    notice(
+        "The numbers that used to be spread across the Dashboard, Road trends, Map and Road condition index are "
+        "gathered here, computed from the stored records each time the page opens. Nothing is cached, nothing is "
+        "interpolated across a month with no inspection, and a road score from a single visit stays marked "
+        "<strong>provisional</strong>."
+    )
+    analytics_page.render()
 
 
 # ---------------------------------------------------------------------------
@@ -1889,6 +1915,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
 
         pages = [
             "Dashboard",
+            "Analytics",
             "New inspection",
             "Camera snapshot",
             "Video (optional)",
@@ -1964,6 +1991,8 @@ def main() -> None:
 
     if page == "Dashboard":
         page_dashboard(detector, status)
+    elif page == "Analytics":
+        page_analytics()
     elif page == "New inspection":
         page_inspect(detector, status, conf, iou)
     elif page == "Risk alerts":
