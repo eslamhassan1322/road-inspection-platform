@@ -2,6 +2,39 @@
 
 Updated after every major stage. Newest entry first.
 
+## Robustness: what a degraded photo does to the model (2026-12-13)
+
+Section 9 asks for controlled robustness testing - brightness, gaussian blur, motion blur,
+JPEG compression, downscaling and upscaling, small rotations - with the result reported per
+condition. `eval/robustness.py` does it: each condition is applied to the same images with
+the same untouched labels, and Ultralytics' own val scores each variant, so a change in the
+number is the model's tolerance and nothing else.
+
+Measured on the Egyptian export (30 test images per condition, 320 px, CPU only), mAP@0.5:
+
+| Condition | mAP@0.5 | Change |
+| --- | --- | --- |
+| clean | 0.0426 | - |
+| brightness x0.5 | 0.0225 | -47% |
+| brightness x1.6 | 0.0369 | -13% |
+| gaussian blur, radius 2 | 0.0274 | -36% |
+| motion blur, 15 px | 0.0223 | -48% |
+| JPEG quality 30 | 0.0401 | -6% |
+| downscale to half and back | 0.0614 | +44% |
+| upscale 1.5 and back | 0.0500 | +17% |
+| rotation 5 degrees | 0.0092 | -78% |
+
+The direction is the interesting part: dark, motion blur and a small rotation are what this
+checkpoint cannot tolerate, while JPEG compression at quality 30 costs almost nothing. The
+downscale result is a small-subset artefact and `docs/ROBUSTNESS.md` says so rather than
+recommending it: 30 images is a direction, not a measurement, and the absolute numbers are
+low because the model is weak on Egyptian roads (`docs/EGYPTIAN_DOMAIN_SHIFT.md`), not
+because of the transformations.
+
+`docs/ROBUSTNESS.md` is the generated report plus what the test does not say. The JSON is
+committed at `eval/results/robustness.json` so the table can be regenerated rather than
+trusted.
+
 ## Along the road: where on a segment a record sits (2026-12-13)
 
 The last piece of Phase 1 that is mine: continuous GPS tracking along a segment. A segment

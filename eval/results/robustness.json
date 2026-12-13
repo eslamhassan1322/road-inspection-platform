@@ -1,0 +1,106 @@
+{
+  "runs": [
+    {
+      "condition": "clean",
+      "description": "the photo as it is",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0426,
+      "map50_95": 0.0119,
+      "precision": 0.0493,
+      "recall": 0.1724
+    },
+    {
+      "condition": "brightness_dark",
+      "description": "brightness x0.5 (underexposed)",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0225,
+      "map50_95": 0.0065,
+      "precision": 0.0433,
+      "recall": 0.174
+    },
+    {
+      "condition": "brightness_bright",
+      "description": "brightness x1.6 (overexposed)",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0369,
+      "map50_95": 0.0101,
+      "precision": 0.0597,
+      "recall": 0.1569
+    },
+    {
+      "condition": "blur_gaussian",
+      "description": "gaussian blur, radius 2.0 px",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0274,
+      "map50_95": 0.0144,
+      "precision": 0.0337,
+      "recall": 0.0882
+    },
+    {
+      "condition": "blur_motion",
+      "description": "horizontal motion blur, 15 px",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0223,
+      "map50_95": 0.003,
+      "precision": 0.25,
+      "recall": 0.0294
+    },
+    {
+      "condition": "jpeg_q30",
+      "description": "JPEG compression at quality 30",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0401,
+      "map50_95": 0.0103,
+      "precision": 0.055,
+      "recall": 0.174
+    },
+    {
+      "condition": "downscale_0.5",
+      "description": "shrink to half size and restore",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0614,
+      "map50_95": 0.0236,
+      "precision": 0.0492,
+      "recall": 0.1446
+    },
+    {
+      "condition": "upscale_1.5",
+      "description": "enlarge by 1.5 and restore",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.05,
+      "map50_95": 0.0142,
+      "precision": 0.0589,
+      "recall": 0.2018
+    },
+    {
+      "condition": "rotate_5",
+      "description": "rotation by 5 degrees",
+      "images": 30,
+      "imgsz": 320,
+      "map50": 0.0092,
+      "map50_95": 0.0015,
+      "precision": 0.0379,
+      "recall": 0.0719
+    }
+  ],
+  "weights": "weights/best.pt",
+  "data": "/tmp/egypt_yolo",
+  "split": "test",
+  "limit": 30,
+  "imgsz": 320,
+  "classes": [
+    "D00",
+    "D10",
+    "D20",
+    "D40"
+  ],
+  "hardware": "Linux 7.3.4, x86_64, Python 3.10.12, torch 2.14.1+cpu, cuda available: False, ultralytics 8.4.236, CPU only"
+}

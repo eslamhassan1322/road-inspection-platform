@@ -239,6 +239,14 @@ on more than one day).
 | The database side | `database.version_fingerprints` counts records per version combination (2 and 3 for two seeded checkpoints) and returns nothing on an empty database; `road_history` carries the four stamps, so a trend can compare them |
 | Where it is read | Driven headlessly: a road seeded with two checkpoints, opened on the Road trends page, raises "This history spans more than one model or application version" and prints "checkpoint best.pt@11111111 (1 record(s)); checkpoint best.pt@22222222 (1 record(s))". The same banner sits above the before-and-after comparison and above the road condition ranking |
 
+## 5h. Robustness harness (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| The harness | `eval/robustness.py`, nine conditions, each keeping the frame size so the ground-truth boxes stay valid; labels copied unchanged; Ultralytics val per variant; results appended to `eval/results/robustness.json` and rendered into `docs/ROBUSTNESS.md` |
+| The run | 30 test images per condition from the Egyptian export, 320 px, CPU: clean 0.0426, brightness x0.5 0.0225, brightness x1.6 0.0369, gaussian radius 2 0.0274, motion 15 px 0.0223, JPEG q30 0.0401, downscale half 0.0614, upscale 1.5 0.0500, rotation 5 degrees 0.0092 (mAP@0.5) |
+| What it is not | 30 images is a direction, not a measurement; the downscale result above clean is a subset artefact and is reported as one; the absolute numbers are low because the checkpoint is weak on Egyptian roads, not because of the transformations; inference at 320 px on CPU is not the application's setting. All of this is in `docs/ROBUSTNESS.md` |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.
