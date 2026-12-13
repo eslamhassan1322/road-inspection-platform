@@ -80,14 +80,14 @@ only the pooled number would understate the overlap for the Chinese sets, India
 and Norway, and overstate it for Japan, the United States and Czech.
 
 Pooled over all seven countries, weighting each by its test size: 0.7 percent
-of test images have an exact hash match in training, 4.4 percent are within 2
+of test images produce an identical 64-bit hash to a training image, 4.4 percent are within 2
 bits, 18.5 percent within 5, 60.4 percent within 10. The matching
 train-versus-train controls are 4.2, 18.5 and 59.8 percent. The test split's
 redundancy is the training set's own redundancy, to within a couple of tenths
 of a percentage point at every threshold.
 
-Exact byte-identical duplicates: none. The overlap is near-duplication, not
-literal copies.
+Byte-identical duplicates: none, checked by MD5. The overlap is
+near-duplication, not literal copies.
 
 ## 4. Choosing the threshold
 
