@@ -2,6 +2,45 @@
 
 Updated after every major stage. Newest entry first.
 
+## Privacy controls: a written policy, and blurring that leaves the road alone (2026-12-13)
+
+The audit's privacy item. Two halves, and only one of them was about code.
+
+**The written retention policy** is `docs/PRIVACY.md`: what is stored and where, how long
+each thing lives, who can see it today, and - the part that makes it worth reading - what
+is **not** protected. No encryption at rest, no logins yet, no audit log of reads, no
+plate blurring. The numbers in it are the numbers `app/privacy.py` uses, and a test fails
+if the document and the module disagree about the window.
+
+**The controls it describes are enforced, not just written:**
+
+* A stored photo has a **90-day life**. `python -m app.privacy retention --days 90
+  --apply` deletes the photos past it and keeps every record, and the Backup and sync page
+  offers the same action. It does not fire on its own: nothing here runs in the background,
+  so an automatic deletion would be a surprise, and the command prints what it will remove
+  before it removes it.
+* **Face blurring**, off by default, on the copies that are stored only. Detection runs on
+  the photo as it was taken, so blurring can never change what the model found. The record
+  carries `privacy_json`: whether the photo was blurred, how many faces were found, at what
+  threshold, which regions were pixelated - or that the detector was unavailable, or that
+  no face was found. It never claims a blur that did not happen.
+
+**The threshold is the interesting number.** YuNet at 0.85 was chosen from a sweep on the
+project's own Egyptian road set, because the requirement is that the road itself is never
+blurred: at 0.60 it fired on 7 of 300 road photos, at 0.85 on 0 of 300 while still finding
+every face in three test portraits. Over all 3,563 photos at 0.85 it fired once, and that
+detection is a real face - a woman at the edge of a frame, cropped and inspected by eye.
+The model is 232 KB, committed at `app/models/` with its MIT licence and SHA-256, so
+blurring works offline and on the deployment.
+
+The property that matters is tested rather than asserted: `blur_regions` copies every pixel
+outside the face boxes through unchanged, and the test compares them byte for byte.
+
+**What is not there, and says so:** licence plate blurring. No plate detector in this
+environment, no annotated plate data, and a brightness-and-shape heuristic would blur lane
+markings and miss a plate at an angle - it would look like it worked. `docs/PRIVACY.md`
+names what would make it real.
+
 ## Two-way sync: merge facts, never fields (2026-12-13)
 
 The audit's item 27, taken as the owner's pick #2 and split in two. This is part (a): the

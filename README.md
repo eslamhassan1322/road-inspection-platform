@@ -34,7 +34,7 @@ log line or a coordinate. Where something was not measured, the documents say
 | `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
 | `tests/` | The web and API unit tests: 151, all passing (`python -m pytest tests -q`). |
 | `desktop/tests/` | The desktop application's own tests, run separately: `pytest desktop/tests` (17 passed, 1 skipped without an ONNX model). |
-| `docs/` | Setup, user guide, academic documentation, testing report. |
+| `docs/` | Setup, user guide, academic documentation, testing report, and the privacy and retention policy (`docs/PRIVACY.md`). |
 | `TASK_STATE.md` | What is done, what is not, and what is left for you. |
 
 ## Install

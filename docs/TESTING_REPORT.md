@@ -197,6 +197,19 @@ model quality, and the road scores it displays inherit every limitation the inde
 already carries (they are project-defined, and provisional until a road has inspections
 on more than one day).
 
+## 5e. Privacy controls (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| Unit tests | `python -m pytest tests -q` - **363 passed, 1 skipped**, 3 warnings (327 before this round) |
+| The property that matters, `tests/test_privacy.py` | Pixels outside the face boxes are byte-identical before and after blurring, asserted on two boxes over a textured image; the box contents collapse to at most `blocks x blocks` distinct colours; a box at the frame edge is clipped rather than dropped; a degenerate box is skipped rather than pasted |
+| The honest failure paths | A blank frame reports `no_face_found` and comes back unchanged; with the model file missing the module reports `unavailable` with the reason and blurs nothing; a record made without blurring carries `privacy_json: null` |
+| The detector and its threshold | `python -m app.privacy check` reports available, threshold 0.85, model `face_detection_yunet_2023mar.onnx`. The threshold sweep is recorded in `app/privacy.py` and `docs/PRIVACY.md`: on 300 sampled Egyptian road photos it fired 7 times at 0.60, once at 0.75, **0 times at 0.85 and 0.90**, while finding all three real faces at 0.85 and none at 0.95 |
+| The full Egyptian set | 3,563 real road photos at 0.85: **1** detection, and it is a real face (a woman at the edge of a frame). Cropped and inspected by eye |
+| Blurring, looked at | `bus.jpg` (two pedestrians and a bus on a road): both faces pixelated, the road, the bus, the buildings and the other pedestrians untouched. `lena.jpg`: the face destroyed, the hat, hair and background untouched. Both rendered side by side and inspected |
+| Retention | A 400-day-old photo is deleted and its record, detection count and position survive; a fresh photo is kept; a record that never had a photo is untouched; a run with nothing to delete reports 0 |
+| The written policy | `docs/PRIVACY.md` exists, names the 90-day window, the 0.85 threshold and the missing plate blurring, and a test fails if the document and the module drift apart |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.
