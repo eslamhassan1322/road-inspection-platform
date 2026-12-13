@@ -2,6 +2,34 @@
 
 Updated after every major stage. Newest entry first.
 
+## One set of rules across three applications (2026-12-13)
+
+Section 8 asks for consistent severity, priority, condition-index and status rules across web,
+Windows and Android, and for shared test vectors run across the applications.
+
+`configs/shared_vectors.json` is that file: six cases, each a frame size plus boxes, with the
+expected severity score and level, area ratio, priority on all three road types, the highest
+confidence band, and the Road Condition Index frame score. The cases are chosen to hit the
+parts of the rule that are easy to get wrong - an empty frame, one small crack, one large
+pothole, three classes mixed, six boxes that saturate the count component, and a
+low-confidence pothole where the confidence floor decides the level.
+
+`tests/test_shared_vectors.py` holds each application to it:
+
+* **Web** is the reference, and the test asserts it reproduces the committed file, so a change
+  to the rule fails unless the vectors are regenerated on purpose.
+* **Windows** imports the same modules, so there is nothing to drift; a test asserts the
+  import is still there, which is what stops somebody copying the rule into the desktop app.
+* **Android** re-implements the rule in Java, so a test parses the Java constants, the
+  `levelFor` thresholds and the `classRisk` map and requires them to equal the Python values.
+
+**What is not claimed:** the Java is never executed. There is no Android test runner and no
+device here, so the Android claim is "the constants and thresholds are identical", not "the
+phone produces these numbers". `docs/ANDROID_CONSISTENCY.md` says so, and names what would
+close it: a JVM test loading `Severity.java` against the same JSON. It also records that the
+Road Condition Index does not exist on Android at all, so that field is checked on web and
+desktop only.
+
 ## Performance: what one CPU core actually does (2026-12-13)
 
 Section 9 asks for CPU and GPU inference time, mean and p95 latency, end-to-end video FPS

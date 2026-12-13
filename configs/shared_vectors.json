@@ -1,0 +1,229 @@
+{
+  "what": "Shared test vectors for the rules every application must agree on: severity, priority, confidence bands and the Road Condition Index frame score.",
+  "why": "The specification requires one set of inputs with expected outputs, run across web, Windows and Android, so the three cannot drift apart without a test failing.",
+  "how_to_use": "Feed each case to the implementation under test and compare every field of `expected` exactly. The Python implementation is the reference; tests/test_shared_vectors.py asserts it reproduces these values, and checks that the Android constants still match app/severity.py.",
+  "generated_by": "app/severity.py and app/rci.py at the commit that added this file",
+  "units": {
+    "boxes": "pixel coordinates in the frame given by width and height",
+    "severity_score": "0-100, from app/severity.py assess()",
+    "priority": "severity score x road-type multiplier, capped at 100",
+    "rci_frame_score": "0-100 Road Condition Index for one frame, from app/rci.py"
+  },
+  "vectors": [
+    {
+      "name": "clean_frame_no_damage",
+      "width": 640,
+      "height": 480,
+      "detections": [],
+      "expected": {
+        "severity_score": 0.0,
+        "severity_level": "Low",
+        "area_ratio": 0.0,
+        "priority": {
+          "local": 0.0,
+          "arterial": 0.0,
+          "highway": 0.0
+        },
+        "highest_confidence_band": "Low",
+        "rci_frame_score": 100.0,
+        "rci_frame_band": "Excellent"
+      }
+    },
+    {
+      "name": "one_small_crack",
+      "width": 640,
+      "height": 480,
+      "detections": [
+        {
+          "class_code": "D00",
+          "confidence": 0.42,
+          "x1": 100,
+          "y1": 100,
+          "x2": 140,
+          "y2": 120
+        }
+      ],
+      "expected": {
+        "severity_score": 15.4312,
+        "severity_level": "Low",
+        "area_ratio": 0.002604,
+        "priority": {
+          "local": 15.4,
+          "arterial": 19.3,
+          "highway": 23.1
+        },
+        "highest_confidence_band": "Low",
+        "rci_frame_score": 94.0,
+        "rci_frame_band": "Excellent"
+      }
+    },
+    {
+      "name": "one_large_pothole",
+      "width": 640,
+      "height": 480,
+      "detections": [
+        {
+          "class_code": "D40",
+          "confidence": 0.88,
+          "x1": 200,
+          "y1": 150,
+          "x2": 380,
+          "y2": 320
+        }
+      ],
+      "expected": {
+        "severity_score": 71.3328,
+        "severity_level": "High",
+        "area_ratio": 0.099609,
+        "priority": {
+          "local": 71.3,
+          "arterial": 89.2,
+          "highway": 100.0
+        },
+        "highest_confidence_band": "High",
+        "rci_frame_score": 69.2,
+        "rci_frame_band": "Fair"
+      }
+    },
+    {
+      "name": "three_classes_mixed",
+      "width": 800,
+      "height": 600,
+      "detections": [
+        {
+          "class_code": "D00",
+          "confidence": 0.55,
+          "x1": 10,
+          "y1": 10,
+          "x2": 120,
+          "y2": 40
+        },
+        {
+          "class_code": "D10",
+          "confidence": 0.71,
+          "x1": 200,
+          "y1": 120,
+          "x2": 300,
+          "y2": 180
+        },
+        {
+          "class_code": "D40",
+          "confidence": 0.63,
+          "x1": 400,
+          "y1": 300,
+          "x2": 560,
+          "y2": 430
+        }
+      ],
+      "expected": {
+        "severity_score": 62.7625,
+        "severity_level": "High",
+        "area_ratio": 0.062708,
+        "priority": {
+          "local": 62.8,
+          "arterial": 78.5,
+          "highway": 94.1
+        },
+        "highest_confidence_band": "High",
+        "rci_frame_score": 71.8,
+        "rci_frame_band": "Fair"
+      }
+    },
+    {
+      "name": "six_boxes_saturate_the_count",
+      "width": 640,
+      "height": 480,
+      "detections": [
+        {
+          "class_code": "D40",
+          "confidence": 0.9,
+          "x1": 20,
+          "y1": 20,
+          "x2": 40,
+          "y2": 50
+        },
+        {
+          "class_code": "D40",
+          "confidence": 0.8,
+          "x1": 50,
+          "y1": 20,
+          "x2": 70,
+          "y2": 50
+        },
+        {
+          "class_code": "D20",
+          "confidence": 0.7,
+          "x1": 80,
+          "y1": 20,
+          "x2": 100,
+          "y2": 50
+        },
+        {
+          "class_code": "D20",
+          "confidence": 0.6,
+          "x1": 110,
+          "y1": 20,
+          "x2": 130,
+          "y2": 50
+        },
+        {
+          "class_code": "D10",
+          "confidence": 0.5,
+          "x1": 140,
+          "y1": 20,
+          "x2": 160,
+          "y2": 50
+        },
+        {
+          "class_code": "D00",
+          "confidence": 0.4,
+          "x1": 170,
+          "y1": 20,
+          "x2": 190,
+          "y2": 50
+        }
+      ],
+      "expected": {
+        "severity_score": 69.5156,
+        "severity_level": "High",
+        "area_ratio": 0.011719,
+        "priority": {
+          "local": 69.5,
+          "arterial": 86.9,
+          "highway": 100.0
+        },
+        "highest_confidence_band": "High",
+        "rci_frame_score": 67.6,
+        "rci_frame_band": "Fair"
+      }
+    },
+    {
+      "name": "low_confidence_pothole",
+      "width": 320,
+      "height": 240,
+      "detections": [
+        {
+          "class_code": "D40",
+          "confidence": 0.31,
+          "x1": 100,
+          "y1": 100,
+          "x2": 150,
+          "y2": 140
+        }
+      ],
+      "expected": {
+        "severity_score": 26.4625,
+        "severity_level": "Low",
+        "area_ratio": 0.026042,
+        "priority": {
+          "local": 26.5,
+          "arterial": 33.1,
+          "highway": 39.7
+        },
+        "highest_confidence_band": "Low",
+        "rci_frame_score": 87.9,
+        "rci_frame_band": "Good"
+      }
+    }
+  ]
+}

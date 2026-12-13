@@ -256,6 +256,16 @@ on more than one day).
 | Hardware line | Linux 7.3.4 x86_64, 1 core, torch 2.14.1+cpu, CUDA False, ultralytics 8.4.236 |
 | Not measured | GPU latency (no GPU) and TFLite latency (no TFLite runtime installed); both named in `docs/PERFORMANCE.md` rather than estimated |
 
+## 5j. Shared test vectors across the applications (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| The vectors | `configs/shared_vectors.json`, six cases: empty frame, one small crack, one large pothole, three classes mixed, six boxes saturating the count, low-confidence pothole. Each carries the expected severity score and level, area ratio, priority on local/arterial/highway, highest confidence band, and the RCI frame score and band |
+| Web | Every vector reproduced exactly by `app/severity.py` and `app/rci.py` (6 parametrized tests) |
+| Windows | A test asserts `desktop/ripdesktop/app.py` and `session.py` still import `app.severity` rather than copying the rule |
+| Android | The Java constants, `levelFor` thresholds and `classRisk` map parsed out of `Severity.java` and compared with the Python values: all equal |
+| Not verified | The Java is never executed - no Android test runner and no device - so the claim is "identical constants and thresholds", not "the phone produces these numbers". `docs/ANDROID_CONSISTENCY.md` records that, and that the RCI does not exist on Android |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.
