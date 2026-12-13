@@ -6,12 +6,13 @@ page, so the main application does not depend on it.
 
 Two decisions shape the design:
 
-1. **One record per clip, not one per frame.** A video is one inspection of one
-   road, so it produces one row in the history. Its detections are the best
-   detection of each class found anywhere in the clip (highest confidence), and
-   its severity is the worst frame's assessment - a road is as bad as its worst
-   moment. Every number in the record therefore comes from a real frame, and the
-   record says which frame each detection came from.
+1. **One record per clip, not one per frame, and one detection per tracked
+   defect.** A video is one inspection of one road, so it produces one row in the
+   history. ``app/tracking.py`` follows each box from frame to frame, so the
+   record's detections are the defects themselves rather than a frame count or the
+   best box of each class - the old behaviour collapsed two potholes of the same
+   class into one. Severity is the worst frame's assessment, because a road is as
+   bad as its worst moment.
 2. **Work in small steps.** ``VideoSession.step()`` analyses a few frames and
    returns, so the page can update a progress bar and offer a Stop button between
    steps. A single long call would freeze the interface with no way out.
@@ -25,6 +26,8 @@ from __future__ import annotations
 import os
 import tempfile
 from dataclasses import dataclass, field
+
+from app.tracking import DEFAULT_IOU_THRESHOLD, DEFAULT_MAX_MISSED, DEFAULT_MIN_HITS, IoUTracker
 
 
 @dataclass
@@ -156,38 +159,90 @@ class VideoSession:
             pass
 
     def summary(self) -> dict:
-        """Aggregate the analysed frames into one inspection result.
+        """Aggregate the analysed frames into one inspection result."""
+        return summarise(
+            self.frames,
+            info=self.info,
+            planned_frames=self.planned_frames,
+            stopped=self.stopped,
+            settings={"sample_fps": round(self.native_fps / self.step_size, 2), "max_frames": self.max_frames},
+        )
 
-        Per class, keep the most confident detection in the clip and the frame it
-        came from. Severity comes from the worst frame. Nothing is averaged,
-        because an average would describe a frame that never existed.
-        """
-        best_by_class = {}
-        worst = None
-        for frame in self.frames:
-            for detection in frame.detections:
-                current = best_by_class.get(detection.class_code)
-                if current is None or detection.confidence > current["confidence"]:
-                    best_by_class[detection.class_code] = {
-                        "class_code": detection.class_code,
-                        "class_name": detection.class_name,
-                        "confidence": detection.confidence,
-                        "x1": detection.x1,
-                        "y1": detection.y1,
-                        "x2": detection.x2,
-                        "y2": detection.y2,
-                        "frame_index": frame.frame_index,
-                        "timestamp_s": frame.timestamp_s,
-                    }
-            if frame.assessment is not None and (worst is None or frame.assessment.score > worst.assessment.score):
-                worst = frame
 
-        return {
-            "info": self.info,
-            "frames_analysed": len(self.frames),
-            "frames_planned": self.planned_frames,
-            "stopped": self.stopped,
-            "detections": sorted(best_by_class.values(), key=lambda item: -item["confidence"]),
-            "worst_frame": worst,
-            "settings": {"sample_fps": round(self.native_fps / self.step_size, 2), "max_frames": self.max_frames},
-        }
+def summarise(
+    frames: list,
+    info: dict | None = None,
+    planned_frames: int | None = None,
+    stopped: bool = False,
+    settings: dict | None = None,
+    iou_threshold: float = DEFAULT_IOU_THRESHOLD,
+    max_missed: int = DEFAULT_MAX_MISSED,
+    min_hits: int = DEFAULT_MIN_HITS,
+) -> dict:
+    """Turn analysed frames into one clip result, with one detection per tracked defect.
+
+    Kept as a plain function over a list of frames so it can be tested without a
+    video file, a codec or a model: the tests build frames by hand and check that
+    two potholes stay two defects and that a one-frame blip is not counted.
+
+    Nothing is averaged across frames. Each reported box is a real box from a real
+    frame, and the severity comes from the worst frame.
+    """
+    tracker = IoUTracker(iou_threshold=iou_threshold, max_missed=max_missed, min_hits=min_hits)
+    worst = None
+    for frame in sorted(frames, key=lambda item: item.frame_index):
+        tracker.update(frame.detections, frame.frame_index)
+        if frame.assessment is not None and (worst is None or frame.assessment.score > worst.assessment.score):
+            worst = frame
+
+    tracks = tracker.finish()
+    timestamps = {frame.frame_index: frame.timestamp_s for frame in frames}
+    # The box area ratio needs the frame's size, so it is taken from the frame the
+    # reported box actually came from rather than assumed to be constant.
+    sizes = {
+        frame.frame_index: (frame.image.width, frame.image.height)
+        for frame in frames
+        if getattr(frame, "image", None) is not None
+    }
+
+    detections = []
+    track_rows = []
+    for track in tracks:
+        row = track.as_dict()
+        row["timestamp_s"] = round(timestamps.get(row["best_frame"], 0.0), 2)
+        width, height = sizes.get(row["best_frame"], (0, 0))
+        box_area = max(0.0, row["x2"] - row["x1"]) * max(0.0, row["y2"] - row["y1"])
+        row["area_ratio"] = round(box_area / (width * height), 5) if width and height else 0.0
+        track_rows.append(row)
+        detections.append(
+            {
+                "class_code": row["class_code"],
+                "class_name": row["class_name"],
+                "confidence": row["confidence"],
+                "x1": row["x1"],
+                "y1": row["y1"],
+                "x2": row["x2"],
+                "y2": row["y2"],
+                "frame_index": row["best_frame"],
+                "timestamp_s": row["timestamp_s"],
+                "track_id": row["track_id"],
+                "first_frame": row["first_frame"],
+                "last_frame": row["last_frame"],
+                "frames_seen": row["frames_seen"],
+                "area_ratio": row["area_ratio"],
+            }
+        )
+
+    return {
+        "info": info or {},
+        "frames_analysed": len(frames),
+        "frames_planned": planned_frames if planned_frames is not None else len(frames),
+        "stopped": stopped,
+        "detections": sorted(detections, key=lambda item: -item["confidence"]),
+        "tracks": track_rows,
+        "distinct_defects": len(tracks),
+        "single_frame_detections": len(tracker.discarded),
+        "worst_frame": worst,
+        "settings": settings or {},
+        "tracking": {"iou_threshold": iou_threshold, "max_missed": max_missed, "min_hits": min_hits},
+    }

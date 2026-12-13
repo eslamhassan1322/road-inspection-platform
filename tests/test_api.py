@@ -241,6 +241,8 @@ def test_analyze_stores_a_record_and_attributes_it(client):
     assert record["checkpoint_id"].startswith("best.pt@")
     assert record["images"]["original_stored"] is False
     assert record["images"]["original_url"] is None
+    # A photo has no tracked defects; a clip would carry one row per defect here.
+    assert record["video_tracks"] == []
 
 
 def test_analyze_with_gps_and_kept_image(client):

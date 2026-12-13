@@ -686,6 +686,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
     )
 
     image = None
+    quality_report = None
     if uploaded is not None:
         image, error = validate_image(uploaded)
         if error:
@@ -693,6 +694,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
         else:
             st.image(image, caption=f"Uploaded image: {uploaded.name}, {image.width} by {image.height} pixels.", width="stretch")
             report = quality.assess(image)
+            quality_report = report
             if report["ok"]:
                 st.caption("Photo quality: usable. " + quality.summary_line(report))
             else:
@@ -747,7 +749,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
                 result = run_inspection(
                     image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
                     latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
-                    segment_id=segment_id,
+                    segment_id=segment_id, quality_report=quality_report,
                 )
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")
@@ -878,6 +880,7 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
             # survey of a street becomes a line of points along that street rather
             # than one repeated coordinate.
             photo_latitude, photo_longitude = (geo.exif_coordinates(image) or (None, None))
+            quality_report = quality.assess(image)
             try:
                 result = run_inspection(
                     image,
@@ -894,11 +897,12 @@ def page_survey(detector: DamageDetector, status: dict, conf: float, iou: float)
                     longitude=photo_longitude,
                     gps_source="exif" if photo_latitude is not None else None,
                     district=survey.get("district"),
+                    quality_report=quality_report,
                 )
             except Exception as exc:  # noqa: BLE001 - shown to the user, never swallowed
                 failures.append((item.name, str(exc)))
                 continue
-            result["quality"] = quality.summary_line(quality.assess(image))
+            result["quality"] = quality.summary_line(quality_report)
             rows.append(result)
         progress.progress(1.0, text="Done.")
         st.session_state["survey_batch"] = rows
@@ -1178,7 +1182,8 @@ def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) 
     notice(
         "This page is an addition: the approved project scope covers single images, so if it stays in the final "
         "demonstration it needs its own justification to the committee. A clip produces <strong>one</strong> record, "
-        "not one per frame, and each detection in it is labelled with the frame it came from."
+        "not one per frame. Inside that record each box is followed from frame to frame, so a pothole seen in twenty "
+        "frames is <strong>one</strong> defect with a first and last frame - not twenty defects, and not one per class."
     )
 
     if not status["available"]:
@@ -1312,18 +1317,28 @@ def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) 
         "priority_score": priority_info["priority_score"],
     }
     inspection_id = database.save_inspection(record, detections)
+    database.save_video_tracks(inspection_id, summary["tracks"])
     stored = database.get_inspection(inspection_id) or {}
 
     st.success(
         f"Stored one record for this clip: {stored.get('report_reference')}, "
-        f"{summary['frames_analysed']} frame(s) analysed"
+        f"{summary['distinct_defects']} distinct defect(s) tracked across "
+        f"{summary['frames_analysed']} frame(s)"
         + (" (stopped early)" if summary["stopped"] else "")
         + "."
     )
     muted(
-        "Each detection below is the most confident one of its class found anywhere in the clip, with the frame it "
-        "came from. Severity is the worst frame's, because a road is as bad as its worst moment."
+        f"Tracking: a box joins a defect when it overlaps the previous frame's box by at least "
+        f"{summary['tracking']['iou_threshold']:.0%} and has the same class, and a defect is only counted when it "
+        f"appears in at least {summary['tracking']['min_hits']} frame(s). Each detection below is the most confident "
+        f"box of one tracked defect, with the frame it came from; severity is the worst frame's, because a road is as "
+        f"bad as its worst moment."
     )
+    if summary["single_frame_detections"]:
+        muted(
+            f"{summary['single_frame_detections']} detection(s) appeared in too few frames to count as a defect and "
+            f"are not in the record."
+        )
 
     left, right = st.columns([1.3, 1])
     with left:
@@ -1349,19 +1364,23 @@ def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) 
 
     table_rows = [
         {
+            "Defect": item["track_id"],
             "Class": item["class_code"],
             "Description": class_description(item["class_code"]),
             "Confidence": f'{item["confidence"] * 100:.1f}%',
-            "Frame": item["frame_index"],
+            "Frames seen": item["frames_seen"],
+            "First frame": item["first_frame"],
+            "Last frame": item["last_frame"],
+            "Best frame": item["best_frame"],
             "Time (s)": round(item["timestamp_s"], 1),
         }
-        for item in summary["detections"]
+        for item in summary["tracks"]
     ]
     st.markdown(f"#### {tr('Detected damage')}")
     if table_rows:
         st.dataframe(pd.DataFrame(table_rows), hide_index=True, width="stretch")
     else:
-        st.info(tr("No damage was detected in this frame above the confidence threshold."))
+        st.info(tr("No damage was detected in this clip above the confidence threshold."))
 
     st.markdown(f"#### {tr('Download')}")
     st.download_button(

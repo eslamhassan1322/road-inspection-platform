@@ -198,6 +198,18 @@ so the history and dashboard survive a restart.
 show an explanation. `make_synthetic.py` exists to test the code, and its data
 must never be used to report accuracy.
 
+**A defect is counted once, not once per frame.** A video clip produces one record,
+and inside it `app/tracking.py` follows each box from frame to frame, so a pothole
+seen in twenty frames is one defect with a first and last frame. Before tracking, a
+clip kept only the most confident box of each class, which merged two potholes of
+the same class into one. A detection that appears in a single frame is reported
+separately and is not counted as a defect.
+
+**A photo's quality verdict is stored with its record.** Blur, brightness, glare and
+resolution are measured before inference. The warning used to live only on screen
+and vanish with the page, so a record could not later say its own photo was blurred;
+the verdict and the numbers are now columns on the inspection row.
+
 ## Troubleshooting
 
 **"Model inference is unavailable"** - there is no `best.pt` where the app looks.

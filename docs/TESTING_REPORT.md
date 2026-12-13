@@ -141,6 +141,26 @@ One real bug was found and fixed by this round: writing `st.session_state["video
 after the widget with that key existed raised a Streamlit error and aborted the
 page. The stored copy now uses its own key.
 
+## 5c. Video tracking, quality on the record, and the API (2026-12-13)
+
+Run on the same container, with the trained checkpoint committed in `weights/`.
+
+| Check | Result |
+| --- | --- |
+| Unit tests | `python -m pytest tests -q` - 178 passed, 3 warnings, 5.7 s |
+| Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
+| Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
+| Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
+| Video tracking, one-frame detection | Reported as 1 brief detection, not counted as a defect and not stored |
+| Video tracking, end to end on a generated clip | 45-frame 15 fps clip sampled at 2 fps: 6 frames analysed, 1 tracked defect spanning frames 0-40, stored in `video_tracks` and read back |
+| Quality verdict stored | Blurred 200x150 photo: `quality_status: flagged`, problems `blur` and `small`. 800x600 noise image: `usable` |
+| API, live under uvicorn | `/health` ok, `/docs` 200, `/api/v1/model` reported `best.pt@288b620a` with classes D00/D10/D20/D40 and the committed metrics |
+| API, a real photo | 1920x1440 pothole photo over HTTP: D40 at 0.338, severity Low 23.0, priority 34.5 on highway, record stored with `created_by: inspector`, PDF 3,413 bytes |
+| API, no key | 401 on a read endpoint |
+
+Not tested: the video page in a browser (its summary and storage were exercised
+directly), real road footage, Windows, and any multi-user behaviour.
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.

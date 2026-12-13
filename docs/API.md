@@ -77,7 +77,7 @@ prints the secret, so a traceback cannot leak it into a log.
 | GET | `/api/v1/model` | read | Which checkpoint is loaded, its SHA-256, its classes, and the committed metrics file. |
 | POST | `/api/v1/analyze` | write | Run the model on one image and store the inspection. |
 | GET | `/api/v1/inspections` | read | Stored inspections, newest first, with filters. |
-| GET | `/api/v1/inspections/{id}` | read | One inspection with its detections, as stored. |
+| GET | `/api/v1/inspections/{id}` | read | One inspection with its detections, as stored, plus `video_tracks`: one row per tracked defect when the record came from a clip (empty for a photo). |
 | GET | `/api/v1/inspections/{id}/image/{original\|annotated}` | read | The stored JPEG, when the record kept one. |
 | GET | `/api/v1/inspections/{id}/report?format=json\|csv\|pdf` | read | The same report the web app builds. |
 | GET | `/api/v1/summary` | read | The dashboard aggregates, from the same SQL. |

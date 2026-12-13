@@ -460,7 +460,11 @@ def create_app(config: Settings | None = None) -> FastAPI:
         record = database.get_inspection(inspection_id, db_path=request.app.state.db_path)
         if record is None:
             raise HTTPException(status_code=404, detail=f"No inspection with id {inspection_id}.")
-        return _public_record(record, request)
+        public = _public_record(record, request)
+        # Empty for a photo. A clip carries one row per tracked defect, so a client
+        # can tell "one pothole seen in twenty frames" from "twenty potholes".
+        public["video_tracks"] = database.video_tracks_for(inspection_id, db_path=request.app.state.db_path)
+        return public
 
     @application.get("/api/v1/inspections/{inspection_id}/image/{kind}", tags=["inspections"])
     def get_image(

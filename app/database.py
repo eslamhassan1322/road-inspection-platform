@@ -73,7 +73,9 @@ CREATE TABLE IF NOT EXISTS inspections (
     dataset_version  TEXT,
     checkpoint_id    TEXT,
     segment_id       INTEGER,
-    created_by       TEXT
+    created_by       TEXT,
+    quality_status   TEXT,
+    quality_json     TEXT
 );
 
 -- A road is a named, durable identity for a stretch of carriageway. Inspections
@@ -208,7 +210,30 @@ CREATE TABLE IF NOT EXISTS inspection_images (
     stored_at      TEXT NOT NULL
 );
 
+-- One row per tracked defect in a video clip. The clip's boxes are already in the
+-- detections table; this table keeps the identity a single frame cannot: which
+-- frames the defect was seen in, so "one pothole, seen in 18 frames" is recorded
+-- rather than inferred from a count of boxes.
+CREATE TABLE IF NOT EXISTS video_tracks (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id   INTEGER NOT NULL REFERENCES inspections(id) ON DELETE CASCADE,
+    track_ref       INTEGER NOT NULL,
+    class_code      TEXT NOT NULL,
+    first_frame     INTEGER NOT NULL,
+    last_frame      INTEGER NOT NULL,
+    frames_seen     INTEGER NOT NULL,
+    best_frame      INTEGER NOT NULL,
+    confidence      REAL NOT NULL,
+    mean_confidence REAL,
+    x1              REAL,
+    y1              REAL,
+    x2              REAL,
+    y2              REAL,
+    UNIQUE (inspection_id, track_ref)
+);
+
 CREATE INDEX IF NOT EXISTS idx_detections_inspection ON detections(inspection_id);
+CREATE INDEX IF NOT EXISTS idx_video_tracks_inspection ON video_tracks(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_inspections_created ON inspections(created_at);
 CREATE INDEX IF NOT EXISTS idx_inspections_severity ON inspections(severity_level);
 """
@@ -239,6 +264,8 @@ _ADDED_COLUMNS = [
     ("checkpoint_id", "TEXT"),
     ("segment_id", "INTEGER"),
     ("created_by", "TEXT"),
+    ("quality_status", "TEXT"),
+    ("quality_json", "TEXT"),
 ]
 
 
@@ -305,8 +332,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -342,6 +369,8 @@ def save_inspection(
                 record.get("checkpoint_id"),
                 record.get("segment_id"),
                 record.get("created_by"),
+                record.get("quality_status"),
+                record.get("quality_json"),
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -1635,5 +1664,59 @@ def alert_candidates(db_path: Path | str | None = None) -> list[dict]:
             ORDER BY (COALESCE(i.location_key, '') = '') ASC, i.severity_score DESC, i.id DESC
             LIMIT 50
             """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_video_tracks(
+    inspection_id: int,
+    tracks: list[dict],
+    db_path: Path | str | None = None,
+) -> int:
+    """Store the tracked defects of one clip. Returns how many rows were written.
+
+    ``tracks`` is the list ``app.video.summarise`` returns. Re-saving the same
+    inspection replaces its tracks rather than appending a second copy, so a
+    re-run of the same clip cannot double-count its defects.
+    """
+    if not tracks:
+        return 0
+    with connect(db_path) as connection:
+        connection.execute("DELETE FROM video_tracks WHERE inspection_id = ?", (inspection_id,))
+        connection.executemany(
+            """
+            INSERT INTO video_tracks (
+                inspection_id, track_ref, class_code, first_frame, last_frame,
+                frames_seen, best_frame, confidence, mean_confidence, x1, y1, x2, y2
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    inspection_id,
+                    int(track["track_id"]),
+                    track["class_code"],
+                    int(track["first_frame"]),
+                    int(track["last_frame"]),
+                    int(track["frames_seen"]),
+                    int(track["best_frame"]),
+                    float(track["confidence"]),
+                    float(track["mean_confidence"]) if track.get("mean_confidence") is not None else None,
+                    float(track["x1"]),
+                    float(track["y1"]),
+                    float(track["x2"]),
+                    float(track["y2"]),
+                )
+                for track in tracks
+            ],
+        )
+    return len(tracks)
+
+
+def video_tracks_for(inspection_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """The tracked defects stored for one clip, earliest first."""
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM video_tracks WHERE inspection_id = ? ORDER BY first_frame, track_ref",
+            (inspection_id,),
         ).fetchall()
     return [dict(row) for row in rows]

@@ -21,7 +21,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from app import database, severity, versions, visualise
+import json
+
+from app import database, quality, severity, versions, visualise
 from app.inference import DamageDetector
 
 
@@ -58,6 +60,7 @@ def run_inspection(
     district: str | None = None,
     segment_id: int | None = None,
     created_by: str | None = None,
+    quality_report: dict | None = None,
     db_path: Path | str | None = None,
 ) -> dict:
     """Detect, assess, draw and store one frame. Returns everything to display.
@@ -73,7 +76,14 @@ def run_inspection(
     ``created_by`` is stored on the record as plain text. The API puts the label
     of the key that made the request there, so a record written over HTTP can be
     traced to a client without a user table or a role system.
+
+    ``quality_report`` is the result of ``app.quality.assess`` when the caller has
+    already measured the photo. When it is omitted the measurement is made here, so
+    a record can always say whether its own photo was blurred, dark or too small -
+    a warning that used to live only on screen and vanished with the page.
     """
+    if quality_report is None:
+        quality_report = quality.assess(image)
     detections = detector.predict(image, frame_index=frame_index, conf=conf, iou=iou)
     assessment = severity.assess(detections, image.width, image.height)
     priority_info = severity.priority(assessment.score, road_type)
@@ -105,6 +115,8 @@ def run_inspection(
         "district": district,
         "segment_id": segment_id,
         "created_by": created_by,
+        "quality_status": "usable" if quality_report.get("ok") else "flagged",
+        "quality_json": json.dumps(quality_report, sort_keys=True),
     }
     # What produced this record, stamped at save time: application build, model and
     # dataset versions, and a hash of the checkpoint itself.
@@ -139,4 +151,5 @@ def run_inspection(
         "alt_text": visualise.describe_image(detections, image.width, image.height),
         "annotated_jpeg": image_to_jpeg(annotated) if not keep_image else annotated_bytes,
         "kept_image": keep_image,
+        "quality": quality_report,
     }

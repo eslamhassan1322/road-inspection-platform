@@ -429,16 +429,27 @@ What has not been demonstrated and must be measured by you:
    appearance all differ.
 3. **Single image, single view.** No depth, no scale reference, no 3D geometry:
    box area is a proxy for damage size, not a measurement in square metres.
-4. **Locations are text.** They are normalised before matching, which handles case
-   and spacing but not spelling: "Ring Rd" and "Ring Road" stay different places.
-   No coordinates are stored, and nothing is geocoded.
+4. **Locations are text, and coordinates are optional.** A location is normalised
+   before matching, which handles case and spacing but not spelling: "Ring Rd" and
+   "Ring Road" stay different places. A coordinate is stored only when the photo's
+   EXIF block has one, a person types it, or a device supplies a fix, and each one
+   carries its provenance (`exif`, `manual`, `device`). Nothing is geocoded: a
+   location string never becomes a coordinate, and a record without one is a normal
+   record that is counted but not placed on the map.
 5. **The road-type multipliers are an assumption**, not a measurement, and the
    resolution rule only fires on a link the inspector makes by hand.
-5. **Live mode is not video rate.** One page rerun per frame limits it to about
+6. **Live mode is not video rate.** One page rerun per frame limits it to about
    one frame per second on a CPU.
-6. **Video analysis is outside the approved objectives** and exists as an
-   optional page.
-7. **Not a substitute for professional assessment.** The platform supports
+7. **Video tracking is tested on synthetic clips, not on road footage.** The
+   association rule (intersection over union within a class, a defect confirmed
+   after two frames, dropped after two misses) is covered by unit tests and was run
+   through a generated clip end to end, but how well it holds two nearby potholes
+   apart on real shaky handheld video is **not measured**. Video analysis also
+   remains outside the approved objectives and lives on an optional page.
+8. **The photo-quality thresholds are this project's own**, not a standard, and a
+   flagged photo is still analysed: the warning is advisory, and it is now stored
+   with the record so a report can show it.
+9. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

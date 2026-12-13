@@ -2,6 +2,52 @@
 
 Updated after every major stage. Newest entry first.
 
+## Video defects are tracked, and a photo's quality travels with its record (2026-12-13)
+
+**Video tracking.** Before this, a clip kept the most confident box of each class
+across the whole clip. Two potholes of the same class therefore became one detection,
+and a crack visible for a single frame counted the same as one visible for the whole
+clip. `app/tracking.py` now follows each box from frame to frame: greedy intersection
+over union within the same class, a track confirmed after two frames, dropped after
+two consecutive misses, and two fragments of the same defect that never appear
+together merged at the end. A clip reports N distinct defects with the frames each
+was seen in, plus a count of detections too brief to count. Tracks are stored in a
+new additive table, `video_tracks`, keyed to the inspection.
+
+The association lives in its own module with no dependency beyond the standard
+library, so it is testable without a model or a video. Ultralytics' own trackers
+(BoT-SORT, ByteTrack) are stronger on crowded scenes; they were not used because
+they run inside the model's streaming predictor and cannot be unit-tested, and
+because a 150-line tracker that can be explained line by line is worth more here
+than a black box.
+
+**Quality on the record.** The blur, brightness, glare and resolution check ran on
+screen and its verdict was thrown away when the page closed. It is now measured in
+`app/pipeline.py` (or passed in when the page already measured it) and stored in two
+additive columns, `quality_status` and `quality_json`, so a record and its report can
+say the photo was blurred.
+
+Schema change: one new table and two additive columns. No existing row changes
+meaning, nothing is dropped, and `database.init_db` copies the old database before
+applying either.
+
+Measured here, Linux, CPU only:
+
+* `python -m pytest tests -q` - **178 passed**, 3 warnings, about 6 s (was 151).
+* A generated 3-second clip (45 frames at 15 fps, sampled at 2 fps, cap 20) through
+  `VideoSession` with a fixed synthetic detection: 6 frames analysed, **1 distinct
+  defect** spanning frames 0 to 40, stored as one `video_tracks` row and read back.
+* Two same-class potholes in one clip: **2 defects**, each with 3 frames seen. One
+  pothole across 20 frames: **1 defect**, not 20. A one-frame detection: reported as
+  1 brief detection and not stored.
+* A blurred 200x150 photo: record `quality_status: flagged`, problems `blur` and
+  `small`, sharpness 0.0. An 800x600 noise image: `usable`, short side 600.
+
+Not measured: how well the association holds on real handheld road video with two
+nearby potholes. That needs footage, and `docs/ACADEMIC.md` says so in the
+limitations. The video page itself was not driven in a browser after this change -
+the summary and the storage were exercised directly.
+
 ## REST API, and a backup before any schema change (2026-12-13)
 
 Two things landed together, because the second protects the first.
@@ -224,7 +270,9 @@ exists for it.
 | 1 | Risk alerts | Tested | Register, four statuses, append-only history, `tests/test_alerts.py` |
 | 2 | Backup and restore | Tested | `tests/test_backup.py`: verified copy, restore that keeps the file it replaces, prune, and an automatic pre-migration copy proven on an old-shaped database |
 | 2 | REST API | Tested | `tests/test_api.py`: auth and scopes, fail-closed config, upload limits, coordinate rules, stored record and attribution, three report formats, empty-database reads; plus a live uvicorn run recorded above |
-| 1 | Uncertainty, video tracking, offline sync | Not Started | - |
+| 1 | Video tracking | Tested | `tests/test_tracking.py` and `tests/test_video_tracks.py`; a generated clip run end to end; real footage **not measured** |
+| 1 | Photo quality on the record | Tested | `quality_status` and `quality_json` on the inspection row, measured in `app/pipeline.py`; flagged and usable both covered |
+| 1 | Uncertainty, offline sync | Not Started | - |
 
 ## Stage log
 
