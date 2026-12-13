@@ -231,6 +231,12 @@ def render() -> None:
             )
         else:
             st.info("No record is placed on this segment yet.")
+        if summary["computed_now"]:
+            st.caption(
+                f"{summary['computed_now']} of those positions were worked out from the stored coordinate as this "
+                "page loaded: those records were saved before along-road placement existed and carry no stored "
+                "position of their own."
+            )
         if summary["unplaced"]:
             st.markdown(f"##### Not placed ({len(summary['unplaced'])})")
             st.dataframe(

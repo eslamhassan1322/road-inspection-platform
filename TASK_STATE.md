@@ -34,7 +34,11 @@ geometry, and segments without a stated tolerance are named rather than given on
 against a database with four segments: `2 segment(s) now have a two-point path`, and the
 other two kept and named; a record saved afterwards placed at 481.5 m along with 0 offset.
 
-**Verified.** 432 tests pass, 1 skipped (23 new in `tests/test_along_road.py`): the
+**Records that predate it.** A record saved before this existed has no stored position, and
+calling it "off the road" would be a claim nothing supports. The pass view projects it from its
+stored coordinate and says how many it did that for, without rewriting the row.
+
+**Verified.** 434 tests pass, 1 skipped (23 new in `tests/test_along_road.py`): the
 projection against hand-computed values on a path with a bend, every refusal, the migration
 on a legacy database, and the pass view's ordering and gaps. The roads page was driven in
 headless Chrome with three seeded records placed and four refused, and the screenshot shows

@@ -666,22 +666,33 @@ def segment_pass(segment_id: int, db_path: Path | str | None = None) -> dict:
             "FROM inspections WHERE segment_id = ? ORDER BY (along_m IS NULL), along_m, created_at",
             (int(segment_id),),
         ).fetchall()
-    placed = [dict(row) for row in rows if row["along_m"] is not None]
+    placed = []
     unplaced = []
+    computed_now = 0
     for row in rows:
-        if row["along_m"] is not None:
-            continue
-        if row["latitude"] is None or row["longitude"] is None:
-            reason = "no coordinate on this record"
-        elif row["gps_accuracy_m"] is None:
-            reason = "no recorded accuracy, so the offset cannot be judged"
-        elif len(points) < 2:
-            reason = "this segment has no geometry yet"
-        elif segment["tolerance_m"] is None:
-            reason = "this segment has no stated tolerance"
+        record = dict(row)
+        if record["along_m"] is None:
+            # A record saved before along-road placement existed carries no position, and
+            # saying it is "off the road" would be a claim nothing supports. Project it from
+            # the stored coordinate for this view only - the row is not rewritten - and count
+            # it, so the page can say which positions were worked out now rather than then.
+            answer = geo.project_onto_path(
+                record["latitude"], record["longitude"], record["gps_accuracy_m"], points,
+                segment["tolerance_m"],
+            )
+            if answer["placed"]:
+                record["along_m"] = answer["along_m"]
+                record["offset_m"] = answer["offset_m"]
+                record["computed_now"] = True
+                computed_now += 1
+                placed.append(record)
+            else:
+                record["reason"] = answer["reason"]
+                unplaced.append(record)
         else:
-            reason = "off the road by more than its accuracy and tolerance justify"
-        unplaced.append({**dict(row), "reason": reason})
+            record["computed_now"] = False
+            placed.append(record)
+    placed.sort(key=lambda entry: (entry["along_m"], entry["created_at"] or ""))
     return {
         "segment": dict(segment),
         "points": len(points),
@@ -689,6 +700,7 @@ def segment_pass(segment_id: int, db_path: Path | str | None = None) -> dict:
         "tolerance_m": segment["tolerance_m"],
         "placed": placed,
         "unplaced": unplaced,
+        "computed_now": computed_now,
     }
 
 

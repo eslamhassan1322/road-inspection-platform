@@ -305,11 +305,11 @@ def test_a_pass_shows_the_records_it_could_not_place_and_why(tmp_path):
     summary = database.segment_pass(segment_id, db_path=path)
     assert len(summary["placed"]) == 1
     reasons = {row["reason"] for row in summary["unplaced"]}
-    assert reasons == {
-        "off the road by more than its accuracy and tolerance justify",
-        "no recorded accuracy, so the offset cannot be judged",
-        "no coordinate on this record",
-    }
+    assert len(reasons) == 3
+    assert "no recorded accuracy, so the offset cannot be judged" in reasons
+    assert "no coordinate on this record" in reasons
+    # The off-road record says how far off it is, rather than only that it is off.
+    assert any("m from the road, more than the" in reason for reason in reasons)
 
 
 def test_a_pass_on_a_segment_with_no_tolerance_says_so_for_every_record(tmp_path):
@@ -322,3 +322,42 @@ def test_a_pass_on_a_segment_with_no_tolerance_says_so_for_every_record(tmp_path
     summary = database.segment_pass(segment_id, db_path=path)
     assert summary["placed"] == []
     assert {row["reason"] for row in summary["unplaced"]} == {"this segment has no stated tolerance"}
+
+
+def _forget_position(path, inspection_id):
+    """Make a record look like one saved before along-road placement existed."""
+    with sqlite3.connect(path) as connection:
+        connection.execute("UPDATE inspections SET along_m = NULL, offset_m = NULL WHERE id = ?", (inspection_id,))
+    return inspection_id
+
+
+def test_a_record_saved_before_placement_is_worked_out_rather_than_called_off_the_road(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    road_id = database.create_road("Ring Road", db_path=path)
+    segment_id = database.create_segment(road_id, "km 1-2", db_path=path)
+    database.add_segment_points(segment_id, [(30.0, 31.0), (30.0, 31.01)], db_path=path)
+    database.set_segment_tolerance(segment_id, 0.0, db_path=path)
+    old = _forget_position(path, record(path, segment_id, 30.0, 31.004, 5.0))
+    summary = database.segment_pass(segment_id, db_path=path)
+    assert [row["id"] for row in summary["placed"]] == [old]
+    assert summary["placed"][0]["computed_now"] is True
+    assert summary["computed_now"] == 1
+    assert summary["unplaced"] == []
+    # The stored row is left alone: the position is worked out for the view, not written back.
+    assert database.get_inspection(old, db_path=path)["along_m"] is None
+
+
+def test_a_record_saved_before_placement_that_is_off_the_road_says_how_far(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    road_id = database.create_road("Ring Road", db_path=path)
+    segment_id = database.create_segment(road_id, "km 1-2", db_path=path)
+    database.add_segment_points(segment_id, [(30.0, 31.0), (30.0, 31.01)], db_path=path)
+    database.set_segment_tolerance(segment_id, 0.0, db_path=path)
+    far = _forget_position(path, record(path, segment_id, 30.0, 31.05, 5.0))
+    summary = database.segment_pass(segment_id, db_path=path)
+    assert summary["placed"] == []
+    assert [row["id"] for row in summary["unplaced"]] == [far]
+    assert "m from the road" in summary["unplaced"][0]["reason"]
+    assert summary["computed_now"] == 0

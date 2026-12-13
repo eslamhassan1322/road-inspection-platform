@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 432 passed, 1 skipped
+## 1. Unit tests - 434 passed, 1 skipped
 
 ```
 python -m pytest tests -q
-432 passed, 1 skipped, 3 warnings in 14.4s
+434 passed, 1 skipped, 3 warnings in 14.5s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 432 passed, 1 skipped, 3 warnings, 14.4 s (count on main after the sync, privacy and along-road rounds; the skip needs an exported ONNX model) |
+| Unit tests | `python -m pytest tests -q` - 434 passed, 1 skipped, 3 warnings, 14.5 s (count on main after the sync, privacy and along-road rounds; the skip needs an exported ONNX model) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -168,6 +168,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 | Score levels, unit tests | 15 tests in `tests/test_rci_levels.py`: two exact pre-change scores are pinned (99.4 and 31.2) so the formula cannot drift, a frame score equals the road score over the same single record, coverage counts inspections/days/span/surveys, 1 photo and 2 inspections and 3-on-one-day all stay provisional, 3 on 2 days is a road score, a malformed timestamp does not invent a day, the three labels are distinct, and the teaching sentence contains no apology |
 | Along-road positioning, unit tests | 23 tests in `tests/test_along_road.py`: path length is the sum of the legs; a chord across a right-angled bend is `hypot(leg1, leg2)`, more than a fifth short; a fix on the first leg and one past the bend are placed by distance along; a fix off the road is refused rather than clamped; no coordinate, no accuracy, no geometry, no stated tolerance each refuse with their own reason; a stated tolerance widens what counts as on the road; the migration turns two-endpoint segments into two points, keeps and names the ones it cannot, and runs once; a saved record is placed and its coordinate never moves; the pass view orders by `along_m` and lists the unplaced records with their reasons |
+| Along-road positioning, a record saved before it existed | 2 tests: a record with no stored position is projected from its stored coordinate for the view and counted in `computed_now`, and its row is not rewritten; one that is genuinely off the road is listed unplaced with the distance (`222 m from the road, more than the 5 m the accuracies justify`) rather than a generic reason. In a browser, one seeded record with its position cleared appeared in the pass table at `192.6 m` with the caption `1 of those positions were worked out from the stored coordinate as this page loaded`. Screenshot inspected |
 | Along-road positioning, in a browser | Seeded a segment with three points and 8 m tolerance, four placed records and four that could not be placed. The roads page showed `3 points, 1067 m - a path; tolerance 8 m`, the pass table with `at (m) 192.6`, and `Not placed (4)` with the reason column. Screenshot inspected |
 | Two-way sync, unit tests | 23 tests in `tests/test_sync_v2.py`: a bundle carries reviews, detection decisions, defects with visits and events, alerts with history, surveys, roads and segments; the merge is the same in either order (A then B equals B then A); a content difference is recorded as a conflict and the local row stays; a tombstone deletes on the other machine and an older bundle cannot resurrect a deleted record; a tombstone naming history is refused; divergent review decisions keep both audit rows and flag the detection; divergent defect statuses keep both events; two machines naming one pothole is proposed, not merged, and two potholes further apart than their accuracies are not proposed; a contested detection is withheld from the training export with the count and the reason; resolving a conflict clears the flag and records who and why; a version 1 bundle still imports and builds the register |
 | Two-way sync, pages | After the schema change (four sync tables, uids on four tables, a uid on detections), all 20 Streamlit pages were driven headlessly on a seeded database: **0 exceptions** |
