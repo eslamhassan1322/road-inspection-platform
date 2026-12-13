@@ -48,8 +48,7 @@ def render() -> None:
         [
             {
                 "rank": item["rank"],
-                "road": item["road_name"],
-                "segment": item["label"],
+                "segment": f'{item["road_name"]}, {item["label"]}',
                 "highest priority": (
                     "not scored" if item["top_priority"] is None else round(item["top_priority"], 1)
                 ),
@@ -58,7 +57,10 @@ def render() -> None:
                 "records": item["records"],
                 "unscored": item["unscored"],
                 "length (m)": "no geometry" if item["length_m"] is None else round(item["length_m"]),
-                "measured (m)": round(item["span_m"]),
+                "placed (span m)": (
+                    f'{item["placed"]}, {round(item["span_m"])} m'
+                    if item["placed"] >= 2 else f'{item["placed"]}, no span'
+                ),
             }
             for item in ranking
         ],
@@ -67,9 +69,11 @@ def render() -> None:
     )
     st.caption(
         "The record behind each position is named below, with the rule that keeps that row above the next one. "
-        "Length and measured length are printed beside the ranking and are not part of it: there is no "
+        "Length and the span of placed records are printed beside the ranking and are not part of it: there is no "
         "per-kilometre figure here, because that would be a new formula and would let a short segment outrank a "
-        "long one on arithmetic rather than evidence."
+        "long one on arithmetic rather than evidence. The span is the distance between the outermost records on the "
+        "segment that carry a position; it reads \"no span\" when fewer than two do, which is not the same as a "
+        "measured zero."
     )
 
     st.markdown("##### The record that justifies each position")
