@@ -13,12 +13,10 @@ this project. Nothing was inherited, so nothing was "kept" from earlier work.
 `weights/best.pt` is a YOLOv8s fine-tuned on RDD2022 for 60 epochs. On the RDD2022
 test split it scores mAP@0.5 0.5682 and mAP@0.5:0.95 0.2838, reported by the
 training run's own evaluation and committed in `eval/results/metrics.json`; it is
-not re-measured by this repository. A larger model, YOLOv8m, was trained later and
-scores mAP@0.5 0.5804 on the same split: that is the best result the project has,
-but it is several times slower per frame, so the phone app and the live camera ship
-the smaller checkpoint on purpose. Nothing in this repository invents a metric, a
-log line or a coordinate. Where something was not measured, the documents say
-**Not measured**.
+not re-measured by this repository. That is the only trained checkpoint the project
+has: there is no second training run, so no model-size comparison is claimed
+anywhere. Nothing in this repository invents a metric, a log line or a coordinate.
+Where something was not measured, the documents say **Not measured**.
 
 ## What is in the box
 
