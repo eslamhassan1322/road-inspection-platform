@@ -37,6 +37,7 @@ ARABIC = {
     "History": "السجل",
     "Reports": "التقارير",
     "About": "حول التطبيق",
+    "Risk ranking": "ترتيب المخاطر",
     "Model": "النموذج",
     "Language": "اللغة",
     "Weights path": "مسار ملف الأوزان",

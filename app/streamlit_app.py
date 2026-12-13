@@ -59,6 +59,7 @@ from app import (  # noqa: E402
     defects_page,
     rci_page,
     review_page,
+    risk_page,
     roads_page,
     trends_page,
     versions,
@@ -1294,6 +1295,15 @@ def page_review() -> None:
 # page: risk alerts
 # ---------------------------------------------------------------------------
 
+def page_risk_ranking() -> None:
+    """Rank segments by the maintenance attention their records already claim."""
+    page_header(
+        "Risk ranking",
+        "Segments ordered by the priority scores their own records already carry, with the evidence for each position.",
+    )
+    risk_page.render()
+
+
 def page_alerts() -> None:
     """Show the maintenance alert register and move alerts between statuses."""
     page_header(
@@ -2033,6 +2043,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         pages.insert(4, "Roads and segments")
         pages.insert(5, "Review")
         pages.insert(6, "Risk alerts")
+        pages.insert(pages.index("Risk alerts") + 1, "Risk ranking")
         pages.insert(3, "Survey mode")
         if LIVE_CAMERA_ENABLED:
             pages.insert(4, "Live camera (optional)")
@@ -2114,6 +2125,8 @@ def main() -> None:
         page_inspect(detector, status, conf, iou)
     elif page == "Risk alerts":
         page_alerts()
+    elif page == "Risk ranking":
+        page_risk_ranking()
     elif page == "Review":
         page_review()
     elif page == "Roads and segments":

@@ -100,6 +100,7 @@ PAGE_PERMISSIONS: dict[str, str] = {
     "Review": "review.detections",
     "Defect register": "review.detections",
     "Risk alerts": "reports.approve",
+    "Risk ranking": "reports.approve",
     "History": "view.reports",
     "Reports": "view.reports",
     "Roads and segments": "view.records",
