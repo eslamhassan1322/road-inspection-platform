@@ -76,6 +76,13 @@ Japan alone is 1,576 of the 5,761 test images, so the aggregate figure is much
 lower than the Chinese and Indian figures suggest, and quoting a single number
 for the whole test set would hide the structure.
 
+Pooled over the six measured countries, weighting each country by its test
+size: 0.7 percent of test images have an exact hash match in training, 3.6
+percent are within 2 bits, 15.0 percent within 5, 54.2 percent within 10. The
+matching train-versus-train controls over the same countries are 3.5, 14.9 and
+54.1 percent. The test split's redundancy is the training set's own redundancy,
+to within a tenth of a percentage point.
+
 Exact byte-identical duplicates: none. The overlap is near-duplication, not
 literal copies.
 
