@@ -470,6 +470,7 @@ _ADDED_COLUMNS = [
     ("location_key", "TEXT"),
     ("backfilled_at", "TEXT"),
     ("bands_json", "TEXT"),
+    ("gps_judged_against", "TEXT"),
     ("linked_inspection_id", "INTEGER"),
     ("status", "TEXT NOT NULL DEFAULT 'open'"),
     ("resolved_at", "TEXT"),
@@ -988,8 +989,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, privacy_json, record_uid, gps_accuracy_m, gps_fixed_at, bands_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, privacy_json, record_uid, gps_accuracy_m, gps_fixed_at, bands_json, gps_judged_against
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -1032,6 +1033,7 @@ def save_inspection(
                 record.get("gps_accuracy_m"),
                 record.get("gps_fixed_at"),
                 record.get("bands_json"),
+                record.get("gps_judged_against"),
             ),
         )
         inspection_id = int(cursor.lastrowid)

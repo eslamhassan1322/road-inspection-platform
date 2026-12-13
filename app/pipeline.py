@@ -59,6 +59,7 @@ def run_inspection(
     gps_source: str | None = None,
     gps_accuracy_m: float | None = None,
     gps_fixed_at: str | None = None,
+    gps_judged_against: str | None = None,
     district: str | None = None,
     segment_id: int | None = None,
     created_by: str | None = None,
@@ -194,4 +195,5 @@ def run_inspection(
         "gps_source": gps_source,
         "gps_accuracy_m": gps_accuracy_m,
         "gps_fixed_at": gps_fixed_at,
+        "gps_judged_against": gps_judged_against,
     }

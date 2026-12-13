@@ -51,6 +51,7 @@ from app import (  # noqa: E402
     database,
     i18n,
     geo,
+    geolocation,
     labelling,
     labelling_page,
     map_page,
@@ -306,6 +307,51 @@ def detections_to_dataframe(
     return pd.DataFrame(rows)
 
 
+def _browser_fix(key: str, detected: dict | None) -> None:
+    """Ask the browser for a fix, show it, and record it only if a person accepts it.
+
+    The fix is never written into the fields on its own. It is shown with its accuracy and its
+    timestamp, judged against the selected segment's stated tolerance, and either accepted or
+    discarded. When the component cannot be loaded the page says so instead of drawing a button
+    that would do nothing, and the typed and pasted paths stay exactly as they were.
+    """
+    if not geolocation.available():
+        st.caption(geolocation.unavailable_reason())
+        return
+
+    segment_id = st.session_state.get(f"segment-pick-{key}") or None
+    segment_id = int(segment_id) if segment_id else None
+    tolerance = database.segment_tolerance(segment_id) if segment_id is not None else None
+
+    fix = geolocation.component()(key=f"geo-{key}")
+    if not fix:
+        return
+    verdict = geolocation.accepts_fix(fix, tolerance_m=tolerance)
+    if fix.get("status") != "ok":
+        st.error(verdict["reason"])
+        return
+    accuracy = fix.get("accuracy_m")
+    st.markdown(
+        f"Browser fix: **{float(fix['latitude']):.6f}, {float(fix['longitude']):.6f}**, accuracy "
+        f"**+/-{float(accuracy):.0f} m**" if accuracy is not None
+        else f"Browser fix: **{float(fix['latitude']):.6f}, {float(fix['longitude']):.6f}**, accuracy not reported",
+        help=f"Reported at {fix.get('fixed_at')}. The browser's own accuracy and timestamp are stored with it.",
+    )
+    if not verdict["accepted"]:
+        st.error(verdict["reason"])
+        return
+    st.caption(verdict["reason"])
+    use, discard = st.columns(2)
+    if use.button("Use this fix", key=f"geo-use-{key}"):
+        st.session_state[f"device-fix-{key}"] = fix
+        st.session_state[f"device-fix-judged-{key}"] = geolocation.judged_against(tolerance, segment_id)
+        st.rerun()
+    if discard.button("Discard", key=f"geo-discard-{key}"):
+        st.session_state.pop(f"device-fix-{key}", None)
+        st.session_state.pop(f"device-fix-judged-{key}", None)
+        st.rerun()
+
+
 def coordinate_input(key: str, detected: dict | None) -> tuple[float | None, float | None, str | None, float | None, str | None]:
     """Let the inspector keep, correct or add a coordinate, and record what is known about it.
 
@@ -319,6 +365,7 @@ def coordinate_input(key: str, detected: dict | None) -> tuple[float | None, flo
     person, because that is what it is: the link carries no accuracy of its own.
     """
     st.markdown("**Coordinates (optional)**")
+    _browser_fix(key, detected)
     if detected:
         st.caption(
             "GPS found in the photo: "
@@ -346,6 +393,15 @@ def coordinate_input(key: str, detected: dict | None) -> tuple[float | None, flo
             st.error("That does not contain a coordinate this page can read. Use two numbers: latitude, longitude.")
         else:
             st.caption(f"Read from the pasted text: {parsed[0]:.6f}, {parsed[1]:.6f}.")
+
+    device_fix = st.session_state.get(f"device-fix-{key}")
+    if device_fix:
+        # The person pressed "Use this fix": the fields start from it, and the source below stays
+        # "device" only while the numbers are still the browser's own.
+        st.session_state[f"lat-{key}"] = f"{device_fix['latitude']:.6f}"
+        st.session_state[f"lon-{key}"] = f"{device_fix['longitude']:.6f}"
+        if device_fix.get("accuracy_m") is not None:
+            st.session_state[f"acc-{key}"] = f"{device_fix['accuracy_m']:.1f}"
 
     default_latitude = f"{detected['latitude']:.6f}" if detected else ""
     default_longitude = f"{detected['longitude']:.6f}" if detected else ""
@@ -391,9 +447,16 @@ def coordinate_input(key: str, detected: dict | None) -> tuple[float | None, flo
         unchanged_from_photo = bool(detected) and abs(latitude - detected["latitude"]) < 1e-9 and abs(
             longitude - detected["longitude"]
         ) < 1e-9
-        source = "exif" if unchanged_from_photo else "manual"
+        unchanged_from_device = bool(device_fix) and abs(latitude - device_fix["latitude"]) < 1e-9 and abs(
+            longitude - device_fix["longitude"]
+        ) < 1e-9
+        source = "exif" if unchanged_from_photo else ("device" if unchanged_from_device else "manual")
         if unchanged_from_photo:
             fixed_at = detected.get("fixed_at")
+        if unchanged_from_device:
+            # The browser's own accuracy and timestamp, carried through rather than re-typed.
+            accuracy = device_fix.get("accuracy_m")
+            fixed_at = device_fix.get("fixed_at")
         if accuracy_text.strip():
             try:
                 accuracy = float(accuracy_text)

@@ -2,6 +2,36 @@
 
 Updated after every major stage. Newest entry first.
 
+## A browser fix, judged before it becomes a coordinate (2026-12-13)
+
+The audit's item 13 listed the browser geolocation button as a deliberate omission. It exists
+now, as a static component (`components/geolocation/index.html`, plain JavaScript, no build step,
+no network) that hands the fix back to `app/geolocation.py`.
+
+The rule is a refusal, not a convenience: a fix with no reported accuracy is refused because it
+cannot be judged; a fix wider than the selected segment's **stated tolerance** is refused with
+both numbers in the sentence ("Accuracy +/-120 m is wider than this segment's 8 m tolerance");
+and a fix with no segment selected is accepted but marked as **not judged against any
+tolerance**, so it never reads like one that passed. Nothing is written until a person presses
+"Use this fix", and the browser's own accuracy and timestamp are stored unrounded.
+
+What the record keeps: `gps_source='device'`, the coordinate, `gps_accuracy_m`, `gps_fixed_at`,
+and `gps_judged_against` ("segment 2, tolerance 8 m", or NULL when nothing judged it).
+
+When the component is missing, `geolocation.available()` is false and the page prints the reason
+instead of drawing a button that would do nothing; the typed and pasted paths are untouched.
+
+**Verified.** 482 tests pass, 1 skipped (9 new in `tests/test_geolocation.py`: no accuracy, wider
+than the tolerance, the boundary at exactly the tolerance, no segment, a segment with no stated
+tolerance, a browser error, the fields stored verbatim, what was judged, and a missing
+component). In a real browser with a granted fix of +/-120 m: with no segment the page showed the
+fix, the accuracy and the "not judged" sentence with Use and Discard; with the 8 m segment
+selected it showed the refusal and no way to use the fix. Screenshots inspected.
+
+**Not verified in a browser:** the page with the component directory removed. The unavailable
+path is unit-tested; the browser check was attempted and the screenshot step timed out, so it is
+still to do.
+
 ## Confidence categories: a queue hint, and thresholds that are settings (2026-12-13)
 
 The audit's item 19 was open on two points: no "Needs review" category, and the band thresholds

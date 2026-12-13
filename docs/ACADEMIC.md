@@ -719,7 +719,13 @@ What has not been demonstrated and must be measured by you:
     meaning, but two records from different installations are not comparable until their stamps
     are compared. The review state is a queue hint built on those bands and on the stored quality
     verdict, and it is not a probability and not a priority.
-18. **Not a substitute for professional assessment.** The platform supports
+18. **A browser fix is a device fix, not a survey.** A browser's location on a phone is often
+    derived from Wi-Fi rather than from satellites, and can be hundreds of metres out, worse
+    indoors. It is recorded with `gps_source='device'`, with the accuracy the browser reported and
+    the time it reported, and it is never called a surveyed coordinate. It is refused outright
+    when the browser reports no accuracy, and when its accuracy is wider than the stated tolerance
+    of the segment it would be recorded against.
+19. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work
