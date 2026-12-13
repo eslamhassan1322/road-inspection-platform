@@ -63,11 +63,24 @@ def render() -> None:
     rejected = sum(1 for item in reviews.values() if item["status"] == "rejected")
     corrected = sum(1 for item in reviews.values() if item["status"] == "corrected")
 
-    metrics = st.columns(4)
+    contested = database.contested_subjects()
+    contested_here = {
+        row["subject_uid"] for row in contested
+        if row["subject_uid"] in {detection.get("uid") for detection in detections}
+    }
+
+    metrics = st.columns(5)
     metrics[0].metric("Detections", len(detections))
     metrics[1].metric("Confirmed", confirmed)
     metrics[2].metric("Rejected", rejected)
     metrics[3].metric("Corrected", corrected)
+    metrics[4].metric("Contested", len(contested_here), help="Two machines recorded different decisions for these")
+    if contested_here:
+        st.warning(
+            f"**{len(contested_here)} detection(s) on this record are contested.** Two machines recorded different "
+            f"decisions for them, so they are left out of the training export until somebody resolves them on the "
+            f"Backup and sync page. A contested decision is not a label."
+        )
 
     st.markdown("##### What the model reported")
     st.dataframe(

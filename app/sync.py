@@ -417,6 +417,13 @@ def import_bundle(
 
     if not dry_run:
         with database.connect(db_path) as connection:
+            if report["device"]:
+                connection.execute(
+                    "INSERT INTO sync_state (peer_device_id, last_seq, last_bundle_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(peer_device_id) DO UPDATE SET last_seq = excluded.last_seq, "
+                    "last_bundle_at = excluded.last_bundle_at",
+                    (report["device"], (bundle.get("device") or {}).get("seq") or 0, _now()),
+                )
             connection.execute(
                 "INSERT INTO sync_runs (device_id, bundle_created_at, dry_run, added, identical, conflicts, "
                 "suppressed, rejected, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

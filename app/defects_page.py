@@ -34,6 +34,14 @@ def _defect_table(rows: list[dict]) -> None:
     if not rows:
         st.info("No defect matches this filter.")
         return
+    # A defect two machines disagree about is shown as contested rather than quietly
+    # displaying whichever status this machine happens to hold.
+    contested_uids = {item["subject_uid"] for item in database.contested_subjects()}
+    if any(row["defect_uid"] in contested_uids for row in rows):
+        st.warning(
+            "Some defects here are contested: two machines hold different versions of the same defect, so nothing "
+            "was overwritten. The decision is on the Backup and sync page."
+        )
     st.dataframe(
         pd.DataFrame(
             [
@@ -41,6 +49,7 @@ def _defect_table(rows: list[dict]) -> None:
                     "ID": row["id"],
                     "Class": f'{row["class_code"]} - {class_description(row["class_code"])}',
                     "Status": row["status"],
+                    "Sync": "contested" if row["defect_uid"] in contested_uids else "",
                     "Where": row["location_display"] or row["location_key"] or "no location text",
                     "Anchor": (
                         f'{float(row["anchor_latitude"]):.6f}, {float(row["anchor_longitude"]):.6f}'

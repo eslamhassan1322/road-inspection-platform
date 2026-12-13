@@ -24,7 +24,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from app import backup, database, privacy, sync
+from app import backup, database, defects, privacy, sync, sync_report
 from app.config import DB_PATH
 
 
@@ -281,3 +281,140 @@ def render() -> None:
         "The link from a repaired defect to the inspection that resolved it does not travel: it is a row id on the "
         "machine that made it. `docs/SYNC_DESIGN.md` has the merge rules in full."
     )
+
+    _sync_history()
+    _conflicts()
+
+
+def _sync_history() -> None:
+    """Who this machine has synced with, and what each import did."""
+    st.divider()
+    st.markdown("#### This machine, and the machines it has synced with")
+    st.caption(
+        "Each device is identified by a random id made when the application first ran, not by its name or its user: "
+        "two laptops in the same office are two ids. Nothing here decides anything - the sequence is only an order "
+        "of arrival that does not depend on anyone's clock."
+    )
+    peers = database.sync_peers()
+    if peers:
+        st.dataframe(
+            [
+                {
+                    "device": (row["peer_device_id"] or "")[:12],
+                    "last sequence": row["last_seq"],
+                    "last bundle": row["last_bundle_at"],
+                }
+                for row in peers
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+    else:
+        st.info("No bundle has been imported on this machine yet.")
+
+    runs = database.sync_runs(limit=20)
+    if runs:
+        st.markdown("##### Import history")
+        st.dataframe(
+            [
+                {
+                    "when": row["created_at"],
+                    "from device": (row["device_id"] or "")[:12],
+                    "bundle made": row["bundle_created_at"],
+                    "added": row["added"],
+                    "already here": row["identical"],
+                    "conflicts": row["conflicts"],
+                    "suppressed": row["suppressed"],
+                    "rejected": row["rejected"],
+                }
+                for row in runs
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+
+
+def _conflicts() -> None:
+    """The disagreements, both versions side by side, and the decision."""
+    st.divider()
+    st.markdown("#### Conflicts between machines")
+    summary = sync_report.contested_summary()
+    rows = sync_report.conflict_rows()
+    if not rows:
+        st.info("No unresolved conflicts. Nothing is waiting for a decision on this machine.")
+        return
+    st.warning(
+        f"**{len(rows)} conflict(s) waiting.** A conflict is not an error: two machines hold different versions of "
+        f"one fact, and nothing has been overwritten. The record keeps what this machine has until somebody decides. "
+        f"Contested detections stay out of the training export, because a contested decision is not a label."
+    )
+    if summary["by_table"]:
+        st.caption("Contested subjects: " + ", ".join(f"{name} {count}" for name, count in summary["by_table"].items()))
+
+    labels = {row["id"]: f'#{row["id"]} {row["kind"]} - {row["subject"]}' for row in rows}
+    chosen_id = st.selectbox("Conflict", list(labels), format_func=lambda key: labels[key], key="conflict-choice")
+    chosen = next(row for row in rows if row["id"] == chosen_id)
+
+    st.caption(f'Detected {chosen["detected_at"]} from device {chosen["device"]}. Differing fields: '
+               + (", ".join(chosen["differing"]) if chosen["differing"] else "none recorded"))
+    st.dataframe(sync_report.side_by_side(chosen), width="stretch", hide_index=True)
+
+    resolver = (st.session_state.get("conflict-resolver") or "").strip()
+    st.text_input("Your name", key="conflict-resolver", help="Recorded with the decision. A resolution without a name is refused.")
+    note = st.text_input("What did you check, and what is true?", key="conflict-note")
+
+    left, right = st.columns(2)
+    if chosen["kind"] == "defect_identity":
+        st.caption(
+            "This is a proposal, not a disagreement: two machines each named a defect, and their anchors are close "
+            "enough that they might be one pothole. Merging is a person's decision and is recorded as one."
+        )
+        keep = st.selectbox(
+            "Keep which defect",
+            ["the older one (this machine's)", "the newer one (the other machine's)"],
+            key="conflict-keep",
+        )
+        with left:
+            if st.button("They are one defect - merge", key="conflict-merge", type="primary"):
+                first, second = chosen["local"].get("defect_uid"), chosen["incoming"].get("defect_uid")
+                keep_uid = first if keep.startswith("the older") else second
+                merge_uid = second if keep.startswith("the older") else first
+                try:
+                    with database.connect() as connection:
+                        keep_id = connection.execute(
+                            "SELECT id FROM defect_register WHERE defect_uid = ?", (keep_uid,)
+                        ).fetchone()["id"]
+                        merge_id = connection.execute(
+                            "SELECT id FROM defect_register WHERE defect_uid = ?", (merge_uid,)
+                        ).fetchone()["id"]
+                    defects.merge_defects(keep_id, merge_id, resolver, note)
+                except (ValueError, TypeError) as error:
+                    st.error(str(error))
+                else:
+                    database.resolve_conflict(chosen_id, resolver, "same defect", note)
+                    st.success(f"Merged defect {merge_uid[:8]} into {keep_uid[:8]}. Both rows keep their history.")
+                    st.rerun()
+        with right:
+            if st.button("They are different defects", key="conflict-distinct"):
+                if database.resolve_conflict(chosen_id, resolver, "different defects", note):
+                    st.success("Recorded as two defects. Neither is contested by this proposal.")
+                    st.rerun()
+                else:
+                    st.error("A resolution needs a name and a note.")
+        return
+
+    with left:
+        if st.button("Keep this machine's version", key="conflict-keep-local", type="primary"):
+            if database.resolve_conflict(chosen_id, resolver, "kept this machine's version", note):
+                st.success("Kept. The other version stays in the conflict record.")
+                st.rerun()
+            else:
+                st.error("A resolution needs a name and a note.")
+    with right:
+        if st.button("Take the other machine's version", key="conflict-take-incoming"):
+            if not note.strip():
+                st.error("Say what you checked: taking the other version changes a stored record.")
+            elif database.resolve_conflict(chosen_id, resolver, "took the other machine's version", note):
+                st.success("Recorded. The stored record still holds this machine's version; the decision says which "
+                           "one is true.")
+                st.rerun()

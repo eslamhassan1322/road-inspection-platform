@@ -85,6 +85,13 @@ def render() -> None:
         st.success(st.session_state.pop("alert_flash"))
 
     st.divider()
+    contested_alerts = {item["subject_uid"] for item in database.contested_subjects() if item["table_name"] == "alerts"}
+    if contested_alerts:
+        st.warning(
+            f"**{len(contested_alerts)} alert(s) are contested.** Two machines hold different versions of the same "
+            f"alert, so nothing was overwritten. The decision is on the Backup and sync page."
+        )
+
     st.markdown("##### The alert register")
     status_filter = st.selectbox("Show", ["All"] + list(database.ALERT_STATUSES), key="alert-filter")
     alerts = database.list_alerts(None if status_filter == "All" else status_filter)

@@ -484,6 +484,44 @@ def mark_potentially_repaired(defect_id: int, changed_by: str, note: str, db_pat
 # ---------------------------------------------------------------------------
 # reading
 # ---------------------------------------------------------------------------
+def merge_defects(
+    keep_id: int,
+    merge_id: int,
+    merged_by: str,
+    note: str,
+    db_path: Path | str | None = None,
+) -> dict:
+    """Record that two defects are one, after a person has said so.
+
+    Nothing is deleted. The visits move to the defect that survives, the other row keeps
+    its own history and is marked as merged into it, and both rows get an event naming who
+    decided and why. This is the only way two identities become one - never a distance.
+    """
+    who = (merged_by or "").strip()
+    if not who:
+        raise ValueError("A merge needs the name of the person who decided it.")
+    if not (note or "").strip():
+        raise ValueError("A merge needs a note saying what was seen.")
+    if int(keep_id) == int(merge_id):
+        raise ValueError("A defect cannot be merged into itself.")
+    with _connect(db_path) as connection:
+        keep = connection.execute("SELECT * FROM defect_register WHERE id = ?", (int(keep_id),)).fetchone()
+        merge = connection.execute("SELECT * FROM defect_register WHERE id = ?", (int(merge_id),)).fetchone()
+        if keep is None or merge is None:
+            raise ValueError("Both defects have to exist to be merged.")
+        if keep["merged_into_id"] is not None or merge["merged_into_id"] is not None:
+            raise ValueError("One of these defects has already been merged into another.")
+        if keep["class_code"] != merge["class_code"]:
+            raise ValueError("Two defects of different classes are not the same defect.")
+        connection.execute("UPDATE defect_visits SET defect_id = ? WHERE defect_id = ?", (int(keep_id), int(merge_id)))
+        connection.execute("UPDATE defect_register SET merged_into_id = ? WHERE id = ?", (int(keep_id), int(merge_id)))
+        append_event(connection, int(merge_id), merge["status"], merge["status"], who,
+                     note=f"merged into defect {int(keep_id)}: {note.strip()}")
+        append_event(connection, int(keep_id), keep["status"], keep["status"], who,
+                     note=f"absorbed defect {int(merge_id)}: {note.strip()}")
+    return {"kept": int(keep_id), "merged": int(merge_id), "by": who}
+
+
 def open_defects(limit: int = 50, severity: str | None = None, db_path=None) -> list[dict]:
     """Defects that are still open, oldest first, with the days each has been open."""
     placeholders = ",".join("?" for _ in OPEN_STATUSES)

@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 350 passed
+## 1. Unit tests - 357 passed
 
 ```
 python -m pytest tests -q
-350 passed, 3 warnings in 11.6s
+357 passed, 3 warnings in 13.9s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 350 passed, 3 warnings, 11.6 s (count as of the two-way sync round) |
+| Unit tests | `python -m pytest tests -q` - 357 passed, 3 warnings, 13.9 s (count as of the two-way sync round) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -170,6 +170,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | Two-way sync, unit tests | 23 tests in `tests/test_sync_v2.py`: a bundle carries reviews, detection decisions, defects with visits and events, alerts with history, surveys, roads and segments; the merge is the same in either order (A then B equals B then A); a content difference is recorded as a conflict and the local row stays; a tombstone deletes on the other machine and an older bundle cannot resurrect a deleted record; a tombstone naming history is refused; divergent review decisions keep both audit rows and flag the detection; divergent defect statuses keep both events; two machines naming one pothole is proposed, not merged, and two potholes further apart than their accuracies are not proposed; a contested detection is withheld from the training export with the count and the reason; resolving a conflict clears the flag and records who and why; a version 1 bundle still imports and builds the register |
 | Two-way sync, pages | After the schema change (four sync tables, uids on four tables, a uid on detections), all 20 Streamlit pages were driven headlessly on a seeded database: **0 exceptions** |
 | Two-way sync, the import button in a browser | Started the app with `streamlit run app/streamlit_app.py`, opened it in headless Chrome with Playwright, clicked **Backup and sync**, uploaded a real version 2 bundle exported from a second database (1 record, 1 review, 1 defect, device `407c8118`), clicked **Check this bundle** and then **Import 1 record(s)**. Preview said: `Would add 1 record(s); 0 already present; 0 conflict(s); 0 suppressed as deleted; 0 rejected.` After the import: `Imported 1 record(s); 0 were already here; 0 conflict(s) recorded; 0 suppressed as deleted; 0 rejected.` The database then held both records (`Server Road` from this machine and `Laptop Road` from the bundle). Screenshot: `docs/` run notes below |
+| Two-way sync, conflicts in a browser | Seeded two machines with two conflicts (one record edited on both sides, one detection reviewed differently). Opened the app in headless Chrome: the Backup and sync page showed `2 conflict(s) waiting` with the subject in words, the two versions field by field and only the differing fields; filled in a name and a note and clicked **Keep this machine's version**; the page then said `1 conflict(s) waiting` and the stored conflict reads `resolved_by Eslam, kept this machine's version`. The Review page showed `Contested 1` and the sentence that the detection is left out of the training export; Defect register and Risk alerts opened with 0 exceptions |
 | The bug the browser found | The import set its success message and then called `st.rerun()`, which threw the message away before anyone could read it: the database changed and the screen said nothing. The result is now kept in session state and rendered on the run after the import. Verified by the same click-through, which shows the message above |
 | The severity_reasons bug | An import used to spread one reason over its characters; the test asserts the stored value is `a reason | another reason` after a round trip, and a second test opens a database holding the corrupted value and asserts it is repaired to `a reason` |
 | Dataset quality gate, unit tests | 29 tests in `tests/test_quality_gate.py` plus 3 in `tests/test_egyptian_prepare.py`: a clean four-class set passes and a 30-per-split 640 px set passes on the shipped floors; a class with no ground truth is named; a 20:1 split is rejected; an empty label file, a missing label file, a box outside the image, a zero-width box, an out-of-range class id and an unparseable line are each rejected with the file named; a box annotated twice is a warning; small images are a warning; byte-identical files, the same picture saved twice, and a duplicate across splits are rejected while two different roads are not; the union rule counts instances; a mapping naming nothing in the dataset is a configuration error; the report is deterministic, the human sample is a fixed set, and the dataset is byte-for-byte unchanged after a run |

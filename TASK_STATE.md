@@ -161,10 +161,21 @@ import set its success message and then called `st.rerun()`, which discarded the
 the database changed and the screen said nothing. The result is now kept in session state
 and shown on the next run.
 
-**Not done, and said so in the docs.** The page work in part (b): peers, run history, a
-conflicts table with both versions and a resolve action, and the contested badges. No
-transport - a bundle is still a file a person moves. No automatic merging of defects,
-surveys or roads.
+**Part (b), the page work.** The Backup and sync page now shows this machine and the
+machines it has imported from, the import history with its counts, and a conflicts section
+that renders each conflict with the subject in words (the record and its location, the
+defect and its class, the detection and its box), the two versions field by field with the
+differing fields only, and a resolve control that requires a name and a note. For a
+defect-identity proposal the action is merge or not, and a merge moves the visits, marks
+the absorbed row `merged_into_id`, and writes an event naming the person on both rows.
+`defects.merge_defects` refuses a merge without a name, without a note, of the same defect,
+or across two classes. Contested subjects are badged on Review (a count and a sentence
+saying they are out of the training export), on Defect register (a Sync column), and on
+Risk alerts. `app/sync_report.py` builds the display rows; `tests/test_sync_ui.py` covers
+them.
+
+**Still not done.** No transport - a bundle is still a file a person moves. No automatic
+merging of defects, surveys or roads: every merge is a person's.
 ## The analytics page: the numbers in one place (2026-12-13)
 
 The audit's analytics item. The complaint was never that the numbers were wrong: it was

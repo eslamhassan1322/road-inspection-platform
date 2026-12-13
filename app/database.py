@@ -303,6 +303,12 @@ CREATE TABLE IF NOT EXISTS sync_contested (
     conflict_id INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS sync_state (
+    peer_device_id  TEXT PRIMARY KEY,
+    last_seq        INTEGER NOT NULL DEFAULT 0,
+    last_bundle_at  TEXT
+);
+
 CREATE TABLE IF NOT EXISTS sync_runs (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id         TEXT,
@@ -889,6 +895,22 @@ def record_conflict(
 def contested_subjects(db_path: Path | str | None = None) -> list[dict]:
     with connect(db_path) as connection:
         return [dict(row) for row in connection.execute("SELECT * FROM sync_contested ORDER BY since")]
+
+
+def sync_peers(db_path: Path | str | None = None) -> list[dict]:
+    """The machines this one has imported a bundle from, newest first."""
+    with connect(db_path) as connection:
+        return [dict(row) for row in connection.execute(
+            "SELECT * FROM sync_state ORDER BY last_bundle_at DESC, peer_device_id"
+        )]
+
+
+def sync_runs(limit: int = 50, db_path: Path | str | None = None) -> list[dict]:
+    """Every import this machine has made, newest first, with its counts."""
+    with connect(db_path) as connection:
+        return [dict(row) for row in connection.execute(
+            "SELECT * FROM sync_runs ORDER BY created_at DESC, id DESC LIMIT ?", (int(limit),)
+        )]
 
 
 def conflicts(db_path: Path | str | None = None, unresolved_only: bool = True) -> list[dict]:
