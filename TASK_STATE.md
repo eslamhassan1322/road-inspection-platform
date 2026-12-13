@@ -26,7 +26,7 @@ the distance between records. Two records 400 m apart therefore leave a gap betw
 what they should leave, and a test pins that a mid-gap position reads as a gap rather than being
 snapped to a neighbour. Nothing interpolates.
 
-**Verified.** 503 tests pass, 1 skipped (9 new in `tests/test_progress.py`: grouping by survey and
+**Verified.** 504 tests pass, 1 skipped (9 new in `tests/test_progress.py`: grouping by survey and
 by day, a defect on both passes, one only on the second, one only on the first with its reading,
 two sightings beyond the combined accuracies staying two defects, the three-state strip summing to
 the segment length, a mid-gap position reading as a gap, the window rule, and refusing to compare a
