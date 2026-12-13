@@ -176,6 +176,22 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 Not tested: the video page in a browser (its summary and storage were exercised
 directly), real road footage, Windows, and any multi-user behaviour.
 
+## 5d. The Analytics page (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| Unit tests | `python -m pytest tests -q` - **327 passed**, 3 warnings, 8.9 s (310 before this round) |
+| Analytics figures, `tests/test_analytics.py` | 17 tests over a hand-counted seed of three inspections on two roads across two months: totals (3 inspections, 4 defects, 1 High), defects by class (one each of D00, D10, D20, D40), defects by severity (High 2, Medium 1, Low 1, summing to the 4 stored boxes), the month series in order with November and December only, the month-on-month deltas (+1 inspection, +2 defects, +46.0 mean severity), priority (2 scored, 1 unscored, mean 75.0, buckets 1 in 50-75 and 1 in 75-100), condition (2 roads scored, both provisional, band counts summing to the roads scored), geography (1 positioned, 2 without), the hotspot ordering, and a malformed timestamp producing no month |
+| Empty database | `overview()` on a fresh database returns `empty: True`, zero totals, empty lists, no comparison, and defects by severity still lists all three levels with zeros |
+| The real application, headless | `streamlit.testing.v1.AppTest` on `app/streamlit_app.py` with the seeded database: 20 pages in the sidebar, **Analytics** among them, 0 exceptions on the initial run and 0 after switching to the page. Metrics read Inspections 44, Defects 122, Mean severity 44.1, Roads scored 5, Open defects 89 |
+| The page, in a browser | Chromium, 1500 px wide, against a 44-record seeded database; the whole page was scrolled and every screenshot inspected. All nine sections render: headline metrics, month comparison with deltas, defects by class and severity, road condition with its ranking, geography with the district table, maintenance priority, the hotspot table, activity by month, source and person, and the provenance expander |
+| Two defects found by looking at it | The condition trend used a zero-anchored y axis, so a series that sits between 68 and 76 drew as a flat line; it is now an explicit 0-100 domain with the points shown. The hotspot and activity tables printed raw ISO timestamps and a raw `GROUP_CONCAT` level list; both are trimmed for reading |
+
+What this round did **not** do: it adds no new number, so there is nothing here about
+model quality, and the road scores it displays inherit every limitation the index
+already carries (they are project-defined, and provisional until a road has inspections
+on more than one day).
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.

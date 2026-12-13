@@ -2,6 +2,44 @@
 
 Updated after every major stage. Newest entry first.
 
+## The analytics page: the numbers in one place (2026-12-13)
+
+The audit's analytics item. The complaint was never that the numbers were wrong: it was
+that they were scattered. Totals lived on the dashboard, direction on the road trends
+page, geography on the map, ranking on the road condition index, and answering "how is
+the network doing" meant opening four pages and holding four answers in your head.
+
+**What exists now.** `app/analytics.py` gathers them and adds no formula of its own.
+Totals and confidence bins come from `database.summary`, road scores from
+`rci.score_road` over the same per-road rows the road condition page uses, geography
+from `database.district_counts` and `database.geo_summary`, the work queues from the
+alert and defect registers. `app/analytics_page.py` draws them and the sidebar gains one
+entry, **Analytics**, beside the dashboard. Nothing was removed: the four pages that had
+the numbers keep them, and the page links to each for the deeper view.
+
+**The honesty rules the page keeps**, each with a test behind it:
+
+* An empty database reports zeros and empty lists. No demonstration figure is shown
+  while the tables are empty.
+* A month with no inspection is **absent** from the series, not zero. Filling it would
+  draw a trend line through a period nobody inspected.
+* Severity grades an inspection, not a box, so "defects by severity" counts the
+  detections recorded by inspections at each level, and the page says so. A level with
+  no records is listed with zeros rather than dropped.
+* An unscored priority is counted separately from a priority of zero, because zero is a
+  real answer from the rule and "no score" is not.
+* A road score from one visit keeps the **provisional** flag `rci` computes; the
+  analytics page cannot promote a single photo to a road condition.
+* "This month against last month" compares two real months. When there is only one
+  month, it says so instead of estimating the other.
+
+**Evidence.** 17 tests in `tests/test_analytics.py` assert every figure against a
+hand-counted seed of three inspections, not against another query. The whole suite is
+327 passed. The page was driven headlessly through `streamlit.testing` with the real app
+(0 exceptions, 20 pages in the sidebar) and inspected in a browser against a 44-record
+seeded database, where two defects were found by looking at it: a zero-anchored y axis
+that flattened the condition trend, and a raw timestamp column.
+
 ## The dataset quality gate: numbers about the data (2026-12-13)
 
 The audit's dataset-quality item, taken as the project owner's pick #1. The question it

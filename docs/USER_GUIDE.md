@@ -20,6 +20,27 @@ The dashboard, history and reports still work, because they read stored records.
 - **Recent inspections** and **Locations to prioritise**, the second sorted by
   how many High-severity records a location has.
 
+## Analytics
+
+The one page to open when the question is "how is the network doing" rather than
+"what does this photo show". It gathers, from the database as it is now:
+
+- the totals, defects by class and defects by severity;
+- road condition: how many roads fall in each band, the worst ten with their
+  evidence, and the mean frame score of the photos taken each month;
+- the geography: how many inspections carry a position, how many do not, and
+  defects per district;
+- maintenance priority: the stored scores, how they are distributed, and a split
+  by road type;
+- the places that keep coming back, this month against last month, and inspection
+  activity by month, by source and by person.
+
+Two limits are printed on the page rather than left to be found: severity grades an
+inspection, not an individual box, so "defects by severity" counts the detections
+recorded by inspections at each level; and a road score from a single visit stays
+marked provisional. Every figure is computed when the page opens, so nothing here
+can be stale behind a record you deleted.
+
 ## New inspection
 
 1. Choose a road image (JPEG, PNG, BMP or WebP, up to 25 MB). Wrong type, corrupt
