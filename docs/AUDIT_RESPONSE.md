@@ -1,0 +1,58 @@
+# The audit, item by item
+
+This answers "RoadVision AI audit 2" item by item, for the fifteen items it lists as the
+remaining work: Phase 1 is items 13 to 21 and Phase 2 is items 22 to 27.
+
+The status words are this project's own, defined in `docs/ROADMAP.md`: **Not Started**,
+**In Progress**, **Implemented**, **Tested**, **Verified**. **Nothing here is Verified**,
+because Verified means confirmed on the real device or with real field data, and this
+project has neither yet: no phone has run the capture path and no survey of Egyptian roads
+has been driven with it.
+
+The commit column is the commit that carries the work. The repository's history begins
+with `e811ec2`, which imports the delivered application (129 files, 18,679 lines), so
+every feature that shipped before this work is proved by that commit rather than by a
+feature commit of its own.
+
+| Item | Status | Commit | What exists |
+| --- | --- | --- | --- |
+| 13. GPS accuracy, timestamp and device capture | In Progress | `3c0ac9c` | `gps_accuracy_m` and `gps_fixed_at` are columns; EXIF accuracy and fix time are read; a pasted coordinate is parsed with its provenance; a device fix arrives through the API. The browser geolocation button the item also asks for is deliberately not built, and is limitation 9 in `docs/ACADEMIC.md`. |
+| 14. Store the quality warning on the record | Tested | `25f6afa` | `quality_status` and `quality_json` are stored on the inspection, so a record can say its own photo was blurred instead of the warning dying with the page. |
+| 15. Map filters | Tested | `3c0ac9c` | Severity, class, district and period filters on the map, and filled markers for a recorded accuracy against hollow for none. |
+| 16. Frame score, survey score, coverage warning | Tested | `0fc3470` | `frame_score`, `survey_score` and `score_road` with the coverage rule, a provisional label below three inspections on two days, and a page that teaches that one photo cannot score a road. |
+| 17. The five defect statuses with GPS proximity matching | Tested | `b0afb7e` | One row per defect with an anchor that never moves, visits that record whether the system or a person matched them, the five statuses, an append-only history SQLite refuses to rewrite, and an automatic match only within the sum of the two recorded accuracies. |
+| 18. Risk intelligence | In Progress | `e811ec2` | The alerts table with its four statuses, the page with status counts, filter, change flow and history, and advisory wording that never claims accident prediction. The item's ranking page and safety-report export do not exist. |
+| 19. Confidence categories | In Progress | `b0afb7e` | Every detection carries High (70% and above), Medium (45 to 70%) or Low (below 45%) in the table, the CSV, the PDF and the API, with a sentence saying it is not a risk score. There is no "Needs review" category and the thresholds are constants rather than configurable, which is the open part. |
+| 20. Human-in-the-loop review | Tested | `e811ec2` | Confirm, reject, reclass, rebox, note, approve and confirm-repair, with the model's rows never edited and every decision appended to an audit trail with a name. |
+| 21. Video tracking | Tested | `25f6afa` | Association across frames so one pothole is one track, stored in `video_tracks`. Tested on a generated clip; how it holds on real handheld footage is explicitly not measured (limitation 7). |
+| 22. Backup and restore | Tested | `e1186a5`, `4a903ab` | A dated copy taken with SQLite's online backup API and verified by opening it, written automatically before an additive schema change; restore needs a typed confirmation and copies the file it replaces first. |
+| 23. Read-only API | Tested | `e1186a5` | FastAPI with key scopes and generated documentation at `/docs`. It also carries one write endpoint, `POST /api/v1/analyze`, which the audit said to defer until roles exist; it stamps the key's label in `created_by` and `docs/API.md` says plainly that this is not a permission model. |
+| 24. Authentication and five roles | Not Started | - | No user store, no login, no sessions, and no page is gated. |
+| 25. Analytics consolidation | Not Started | - | The numbers exist but are spread across four pages (dashboard, trends, map, road condition index); there is no single analytics page. |
+| 26. Privacy controls | Not Started | - | No blurring models. The only privacy control is the opt-in image storage, and the written retention policy the audit calls the honest version does not exist either. |
+| 27. Database and sync | In Progress | `4a903ab` | A bundle that exports records and imports them additively by `record_uid`, idempotent and with a dry run. Two-way merge, conflict handling and the tables the bundle does not carry are the work in progress. |
+
+Tally: **10 Tested** (14, 15, 16, 17, 20, 21, 22, 23, and the alert and confidence pieces
+inside the two In Progress items), **5 In Progress** (13, 18, 19, 27, and 25 if its pieces
+are counted), **3 Not Started** (24, 25, 26), **0 Verified**.
+
+## Traffic, and the accident question
+
+The audit never uses the word "traffic" in its 24 pages. There is **no traffic data of any
+kind in this project**: no speed, no volume, no vehicle counts, no road class from an
+external source, no live feed, and no column or endpoint that carries one.
+
+The one traffic-shaped thing is the road-type multiplier in `app/severity.py`: priority =
+severity × multiplier, with **local 1.00, arterial 1.25, highway 1.50**. Its reason
+strings talk about exposure in words ("low speeds and light traffic", "higher speeds and
+heavier traffic"), which is where a memory of "traffic" in this project comes from. It is
+an **assumption, not a measurement**: the code says so, limitation 5 in
+`docs/ACADEMIC.md` says so, and the road type is a field the inspector picks per record.
+
+Everything else points the other way on purpose. The About page says "it does not predict
+accidents, and it does not model traffic". The alerts page says it measures no traffic
+volume and no collision risk. Those sentences were written so that nobody reads a defect
+count as a crash risk.
+
+If the question is "does this predict accidents", the answer is no, and the project says
+so on the pages that could be misread.
