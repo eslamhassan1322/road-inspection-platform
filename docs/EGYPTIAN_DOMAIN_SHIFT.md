@@ -119,12 +119,67 @@ there (mAP@0.5 0.4578). In the Egyptian data potholes are the
 majority: 1,635 pothole boxes against 1,224 crack. Nothing about the Egyptian set
 corrects the imbalance the RDD2022 model was trained under; it inverts it.
 
+## After fine-tuning: the same test set, the same scorer
+
+Experiment B (`train/finetune_egyptian.py`) starts from the same `weights/best.pt`
+and fine-tunes on the Egyptian train split - 1,093 images from twelve source
+videos, none of which appear in the test split - at 640 px for 40 epochs, then
+scores the held-out test split with the identical evaluator. 10.8 minutes on a
+Kaggle GPU; val mAP@0.5 0.422 and mAP@0.5:0.95 0.167 on the 117-image val split.
+
+| | RDD2022 weights | Fine-tuned, run 1 | change |
+| --- | --- | --- | --- |
+| crack AP@0.5 | 0.0748 | **0.3904** | +0.3156 |
+| crack AP@0.5:0.95 | 0.0256 | 0.1239 | +0.0983 |
+| crack F1 @0.25 | 0.104 | 0.425 | +0.321 |
+| crack median true-positive confidence | 0.019 | 0.271 | +0.252 |
+| pothole AP@0.5 | 0.0369 | **0.5258** | +0.4889 |
+| pothole AP@0.5:0.95 | 0.0129 | 0.2180 | +0.2051 |
+| pothole F1 @0.25 | 0.048 | 0.552 | +0.504 |
+| pothole median true-positive confidence | 0.010 | 0.388 | +0.378 |
+
+Read that table the right way:
+
+- The fine-tune is what makes the model usable on Egyptian roads. It is not the
+  architecture or the training schedule that was wrong on RDD2022; it is that the
+  weights had never seen this camera, this compression and this labelling.
+- Egyptian pothole AP@0.5 (0.5258) is now above RDD2022's D40 (0.4578). That is not
+  a ranking between the two datasets. It is 154 test boxes from one class the
+  fine-tune saw in training, against a much larger and more varied RDD2022 test
+  split. What it supports is the narrower claim: the model now works on Egyptian
+  potholes.
+- Egyptian crack AP@0.5 (0.3904) stays below RDD2022's D00 (0.5961). That is
+  expected: the Egyptian `Crack` label lumps three crack types into one, so the
+  model is scored against a boundary definition it was not trained on.
+- Calibration recovered with accuracy. That matters more than the AP number for a
+  maintenance tool: at a fixed 0.25 threshold the operator now gets precision 0.47
+  and recall 0.39 on cracks and 0.57 / 0.53 on potholes, instead of a wall of
+  boxes at 0.02.
+- It still over-predicts. 5,476 crack boxes against 172 real ones at a 0.001 floor.
+  The threshold still has to be chosen, and the app's review step is still the
+  thing that makes the output trustworthy.
+
+### Variants, reported separately
+
+| run | what it changes | crack AP@0.5 | pothole AP@0.5 | training time |
+| --- | --- | --- | --- | --- |
+| 1 | 640 px, natural class mix | 0.3904 | 0.5258 | 10.8 min |
+| 2 | 640 px, every pothole image listed twice | see `eval/results/` | see `eval/results/` | pending |
+| 3 | 1024 px, natural class mix | see `eval/results/` | see `eval/results/` | pending |
+
+Run 2 tests an instruction that was written for RDD2022's imbalance and does not
+fit this data: potholes are the majority class here (1,635 boxes against 1,224
+cracks in the source export, 1,301 against 1,257 in the prepared train split), so
+oversampling them pushes the balance further from parity. Run 3 tests resolution.
+Both are worth having as measured answers rather than as opinions, and the table
+above is where they go when they land.
+
 ## What this does not say
 
+
 - It does not say the model cannot work on Egyptian roads. It says the **RDD2022
-  weights** do not transfer at a usable confidence. The fine-tune experiment
-  (Experiment B, `train/finetune_egyptian.py`) exists to test the difference, and
-  its numbers belong next to these.
+  weights** do not transfer at a usable confidence. The fine-tune above is the
+  counter-evidence: 5x on cracks, 14x on potholes, same test set.
 - It does not say the Egyptian labels are wrong. It says two labelling schemes
   disagree about class and boundary, which is a data problem, not an error.
 - The Egyptian numbers are small-sample. 139 images and 326 boxes means one frame
