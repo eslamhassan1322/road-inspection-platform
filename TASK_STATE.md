@@ -19,6 +19,14 @@ Repaired: not seen again, which is not a repair**, and a confirmed repair is rep
 only because the register already holds one with its evidence. A test asserts the word "fixed"
 never appears in that reading.
 
+**Only placed records are evidence.** A record that could not be placed on the segment - off the
+road by more than its accuracy and the segment's tolerance justify - is still part of its pass, but
+its defects say nothing about where along the segment they are. Counting them inflated both "new"
+and "not seen again" at once, so the three lists use placed records only, and the records that
+could not be placed are listed at the end of the section with their coordinates and the reason. The
+page also states the matching rule: two sightings are the same defect only when the register
+matched them within the sum of their recorded accuracies, or a person linked them.
+
 The **strip** has three states, each with its own colour and its length printed: covered on both
 passes, covered on the first pass only, and no placed record on either. Coverage is the width a
 record's own accuracy plus the segment's stated tolerance justify, around each placed record - not
@@ -26,7 +34,7 @@ the distance between records. Two records 400 m apart therefore leave a gap betw
 what they should leave, and a test pins that a mid-gap position reads as a gap rather than being
 snapped to a neighbour. Nothing interpolates.
 
-**Verified.** 504 tests pass, 1 skipped (9 new in `tests/test_progress.py`: grouping by survey and
+**Verified.** 507 tests pass, 1 skipped (9 new in `tests/test_progress.py`: grouping by survey and
 by day, a defect on both passes, one only on the second, one only on the first with its reading,
 two sightings beyond the combined accuracies staying two defects, the three-state strip summing to
 the segment length, a mid-gap position reading as a gap, the window rule, and refusing to compare a

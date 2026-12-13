@@ -60,11 +60,21 @@ def _between_passes_section(segments: list[dict]) -> None:
     columns[1].metric("New on the second pass", len(summary["new"]))
     columns[2].metric("Not seen again", len(summary["not_seen_again"]))
     st.caption(
-        "\"Not seen again\" is Potentially Repaired and nothing stronger. A repair is only reported as confirmed when "
-        "the register already holds one with its evidence."
+        "Two sightings are the same defect only when the defect register matched them within the sum of their "
+        "recorded accuracies, or a person linked them; nothing else merges them. \"Not seen again\" is Potentially "
+        "Repaired and nothing stronger, and a repair is reported as confirmed only when the register already holds "
+        "one with its evidence."
     )
+    if summary["unplaced_records"]:
+        st.warning(
+            f"{len(summary['unplaced_records'])} record(s) on these passes could not be placed on this segment, so "
+            "their defects are **not** counted below: without a position there is nothing to say which stretch they "
+            "belong to. They are listed at the end of this section rather than dropped."
+        )
 
     _strip(summary["strip"], summary["length_m"])
+
+    _unplaced_note(summary)
 
     for title, rows, note in (
         ("Still open", summary["still_open"], "Seen on both passes."),
@@ -87,7 +97,7 @@ def _between_passes_section(segments: list[dict]) -> None:
                     "class": row["class_code"],
                     "severity": row["severity_level"],
                     "priority": row["priority_score"],
-                    "register status": row["status"],
+                    "register status (not changed by this view)": row["status"],
                     "reading": row["reading"],
                 }
                 for row in rows
@@ -95,6 +105,36 @@ def _between_passes_section(segments: list[dict]) -> None:
             hide_index=True,
             width="stretch",
         )
+
+
+def _unplaced_note(summary: dict) -> None:
+    """Name the records that could not be placed, so nothing is silently left out of the counts."""
+    rows = summary.get("unplaced_records") or []
+    if not rows:
+        return
+    st.markdown(f"##### Records on these passes with no position ({len(rows)})")
+    st.caption(
+        "Their defects are not counted above. A record with no position cannot say which stretch of the segment it "
+        "belongs to, so counting it would put a defect somewhere it was not seen."
+    )
+    st.dataframe(
+        [
+            {
+                "pass": "first" if row["pass"] == "first" else "second",
+                "record": row["report_reference"],
+                "seen at": row["created_at"],
+                "latitude": row["latitude"],
+                "longitude": row["longitude"],
+                "why it has no position": (
+                    "no coordinate" if row["latitude"] is None or row["longitude"] is None
+                    else "off the road by more than its accuracy and the segment's tolerance justify"
+                ),
+            }
+            for row in rows
+        ],
+        hide_index=True,
+        width="stretch",
+    )
 
 
 def _strip(pieces: list[dict], length_m: float) -> None:

@@ -22,7 +22,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from app import config, database
+from app import config, database, severity
 
 SEED_NAME = "demo-2026-12-13"
 
@@ -137,6 +137,18 @@ def seed(db_path: Path | str, replace: bool = False, force_other_seed: bool = Fa
         "alerts": [alert_id],
     }
     with database.connect(db_path) as connection:
+        # The priority the application would have computed for each record, from its own severity
+        # and road type: seeded rows should exercise the real rule, not a number typed here.
+        for inspection_id in (placed, unplaced, other, first_pass):
+            row = connection.execute(
+                "SELECT severity_score, road_type FROM inspections WHERE id = ?", (inspection_id,)
+            ).fetchone()
+            if row is not None:
+                connection.execute(
+                    "UPDATE inspections SET priority_score = ? WHERE id = ?",
+                    (severity.priority(float(row["severity_score"] or 0.0), row["road_type"] or "local")["priority_score"],
+                     inspection_id),
+                )
         for table, ids in (
             ("roads", [road_id]),
             ("road_segments", segments),

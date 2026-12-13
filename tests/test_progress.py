@@ -95,10 +95,10 @@ def test_a_defect_not_seen_again_is_potentially_repaired_and_never_repaired(tmp_
 def test_two_sightings_beyond_the_combined_accuracies_are_two_defects(tmp_path):
     path = tmp_path / "db.db"
     segment_id = _setup(path)
-    # 0.004 degrees of latitude is about 440 m apart, far beyond 5 m + 5 m, so the register
-    # must not have merged them: the same class is not the same defect.
+    # Both records are on the road, about 580 m apart along it, far beyond the 5 m + 5 m their
+    # accuracies justify, so the register must not have merged them: same class is not same defect.
     _pass(path, segment_id, 30.0, 31.002, ["D00"], "2026-12-01T09:00:00+00:00")
-    _pass(path, segment_id, 30.004, 31.002, ["D00"], "2026-12-05T09:00:00+00:00")
+    _pass(path, segment_id, 30.0, 31.008, ["D00"], "2026-12-05T09:00:00+00:00")
     result = progress.between_passes(segment_id, ("day", "2026-12-01"), ("day", "2026-12-05"), db_path=path)
     assert result["still_open"] == []
     assert len(result["new"]) == 1 and len(result["not_seen_again"]) == 1
@@ -178,3 +178,34 @@ def test_each_list_carries_its_own_reading():
     assert all("Potentially Repaired" in row["reading"] for row in result["not_seen_again"])
     readings = {row["reading"] for rows in (result["still_open"], result["new"], result["not_seen_again"]) for row in rows}
     assert len(readings) == 3
+
+
+def test_a_defect_from_an_unplaced_record_is_not_counted_as_evidence(tmp_path):
+    """A record with no position cannot say which stretch its defect belongs to."""
+    path = tmp_path / "db.db"
+    segment_id = _setup(path)
+    # First pass: one placed record with a D00.
+    _pass(path, segment_id, 30.0, 31.002, ["D00"], "2026-12-01T09:00:00+00:00")
+    # Second pass: one placed record with a D00 (matched), and one record 445 m off the road whose
+    # D10 the register rightly refuses to merge with anything.
+    _pass(path, segment_id, 30.0, 31.002, ["D00"], "2026-12-05T09:00:00+00:00")
+    off_road = _pass(path, segment_id, 30.004, 31.002, ["D10"], "2026-12-05T09:30:00+00:00")
+    result = progress.between_passes(segment_id, ("day", "2026-12-01"), ("day", "2026-12-05"), db_path=path)
+    assert [row["class_code"] for row in result["still_open"]] == ["D00"]
+    assert result["new"] == [], "the D10 came from a record that is not on the segment"
+    assert result["not_seen_again"] == []
+    assert [row["id"] for row in result["unplaced_records"]] == [off_road]
+    assert result["unplaced_records"][0]["pass"] == "second"
+
+
+def test_the_counts_do_not_change_when_a_pass_has_only_unplaced_records(tmp_path):
+    path = tmp_path / "db.db"
+    segment_id = _setup(path)
+    _pass(path, segment_id, 30.0, 31.002, ["D00"], "2026-12-01T09:00:00+00:00")
+    _pass(path, segment_id, 30.004, 31.002, ["D10"], "2026-12-05T09:00:00+00:00")
+    result = progress.between_passes(segment_id, ("day", "2026-12-01"), ("day", "2026-12-05"), db_path=path)
+    # Nothing the second pass recorded counts as evidence, because it has no placed record at all:
+    # the first pass's D00 is therefore not seen again, and nothing is new.
+    assert result["new"] == []
+    assert [row["class_code"] for row in result["not_seen_again"]] == ["D00"]
+    assert len(result["unplaced_records"]) == 1

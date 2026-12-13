@@ -55,11 +55,13 @@ def passes_for_segment(segment_id: int, db_path=None) -> list[dict]:
         group = groups.setdefault(
             key,
             {"key": key, "survey_id": row["survey_id"], "day": (row["created_at"] or "")[:10],
-             "inspection_ids": [], "placed": [], "windows": [], "records": 0, "first_seen": row["created_at"]},
+             "inspection_ids": [], "placed_ids": [], "placed": [], "windows": [], "records": 0,
+             "first_seen": row["created_at"]},
         )
         group["inspection_ids"].append(int(row["id"]))
         group["records"] += 1
         if row["along_m"] is not None:
+            group["placed_ids"].append(int(row["id"]))
             position = float(row["along_m"])
             group["placed"].append(position)
             # What one record actually covers: its position is only known to the width its own
@@ -81,6 +83,7 @@ def passes_for_segment(segment_id: int, db_path=None) -> list[dict]:
                 **group,
                 "grouped_by": grouped_by,
                 "label": f"{label} - {group['records']} record(s), {len(group['placed'])} placed",
+                "unplaced_ids": [i for i in group["inspection_ids"] if i not in group["placed_ids"]],
                 "span": (min(group["placed"]), max(group["placed"])) if group["placed"] else None,
                 "windows": _merge(group["windows"]),
             }
@@ -138,9 +141,23 @@ def between_passes(segment_id: int, first_key, second_key, db_path=None) -> dict
     if first["key"] == second["key"]:
         raise ValueError("Pick two different passes; comparing a pass with itself measures nothing.")
 
+    # Only records placed on this segment count as evidence about this stretch. A record that could
+    # not be placed - off the road by more than its accuracy and the segment's tolerance justify -
+    # is still part of the pass, but its defects say nothing about where along the segment they are,
+    # so counting them here would inflate both "new" and "not seen again" at once.
+    first_ids, second_ids = set(first["placed_ids"]), set(second["placed_ids"])
     with database.connect(db_path) as connection:
-        defects = _defects_in(connection, first["inspection_ids"] + second["inspection_ids"])
-    first_ids, second_ids = set(first["inspection_ids"]), set(second["inspection_ids"])
+        defects = _defects_in(connection, sorted(first_ids | second_ids))
+        unplaced = []
+        for pass_name, item in (("first", first), ("second", second)):
+            for inspection_id in item["unplaced_ids"]:
+                row = connection.execute(
+                    "SELECT id, report_reference, created_at, along_m, offset_m, latitude, longitude "
+                    "FROM inspections WHERE id = ?",
+                    (int(inspection_id),),
+                ).fetchone()
+                if row is not None:
+                    unplaced.append({**dict(row), "pass": pass_name})
 
     still_open, new, not_seen_again = [], [], []
     for entry in defects.values():
@@ -175,6 +192,7 @@ def between_passes(segment_id: int, first_key, second_key, db_path=None) -> dict
         "still_open": still_open,
         "new": new,
         "not_seen_again": not_seen_again,
+        "unplaced_records": unplaced,
         "strip": strip,
         "covered_m": round(sum(item["length_m"] for item in strip if item["state"] != "neither"), 1),
         "unmeasured_m": round(sum(item["length_m"] for item in strip if item["state"] == "neither"), 1),

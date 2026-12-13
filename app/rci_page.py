@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import database, rci, versions
+from app import database, rci, seeded, versions
 
 BAND_COLOURS = {
     "Excellent": "#2e8b57",
@@ -92,6 +92,7 @@ def _levels_section(roads: list[dict]) -> None:
 
 def render() -> None:
     """Score every road, rank them worst first, and show what drives each score."""
+    seeded.counts_banner(noun="inspection record")
     roads = database.road_profiles()
     if not roads:
         st.info("No inspections recorded yet, so no road has a condition score.")

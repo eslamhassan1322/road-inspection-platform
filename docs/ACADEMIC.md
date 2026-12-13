@@ -725,13 +725,19 @@ What has not been demonstrated and must be measured by you:
     the time it reported, and it is never called a surveyed coordinate. It is refused outright
     when the browser reports no accuracy, and when its accuracy is wider than the stated tolerance
     of the segment it would be recorded against.
-19. **"Not seen again" is not a repair, and a gap is not a clean stretch.** A defect with a visit
+19. **Only placed records are evidence in the between-passes view.** A record that could not be
+    placed on the segment contributes no defect to the three lists, because without a position
+    there is nothing to say which stretch it belongs to; such records are listed separately with
+    their reason. Two sightings are the same defect only when the defect register matched them
+    within the sum of their recorded accuracies, or a person linked them - the view applies no
+    matching rule of its own.
+20. **"Not seen again" is not a repair, and a gap is not a clean stretch.** A defect with a visit
     from one pass and none from the next is Potentially Repaired; a confirmed repair is only
     reported when the register already holds one with its evidence. The between-passes strip marks
     as covered only the width each placed record's own accuracy and the segment's stated tolerance
     justify, so the stretch between two records a long way apart is reported as unmeasured rather
     than assumed clean, and nothing in the view interpolates a position between records.
-20. **Not a substitute for professional assessment.** The platform supports
+21. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

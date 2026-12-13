@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
-from app import risk
+from app import risk, seeded
 
 # The ranking numbers are long enough that the reason has to be short in a table cell, but
 # it must still name the rule. The full sentences live in app/risk.py and are what the tests
@@ -32,6 +32,7 @@ def _short(reason: str) -> str:
 def render() -> None:
     """Show the ranking, one segment's own records, and the printable report."""
     st.warning(risk.CAVEAT)
+    seeded.counts_banner(noun="inspection record")
     st.caption(risk.RULE)
 
     ranking = risk.ranked_segments()
