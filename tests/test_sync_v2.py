@@ -421,3 +421,35 @@ def test_a_bundle_version_this_build_does_not_know_is_refused(tmp_path):
     with pytest.raises(sync.SyncError) as error:
         sync.read_bundle(bundle)
     assert "cannot be read by this build" in str(error.value)
+
+
+def test_a_bundle_that_carries_photos_says_so_inside_each_record(tmp_path):
+    """A recipient opens a record, not a manifest. The record has to say what it is holding."""
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    inspection_id = database.save_inspection(
+        {
+            "source_type": "image",
+            "source_name": "photo.jpg",
+            "location": "Ring Road",
+            "severity_level": "Low",
+            "severity_score": 10.0,
+            "severity_reasons": ["one defect detected"],
+        },
+        [],
+        db_path=path,
+        original_jpeg=b"\xff\xd8\xff\xe0 original",
+        annotated_jpeg=b"\xff\xd8\xff\xe0 annotated",
+    )
+    with_images = sync.export_bundle(db_path=path, inspection_ids=[inspection_id], include_images=True)
+    assert with_images["includes_images"] is True
+    assert "base64" in with_images["images_note"]
+    record = with_images["inspections"][0]
+    assert "images_note" in record
+    assert "blurred if face blurring was asked for" in record["images_note"]
+    assert "no retention rule reaches them" in record["images_note"]
+
+    without = sync.export_bundle(db_path=path, inspection_ids=[inspection_id], include_images=False)
+    assert without["includes_images"] is False
+    assert without["images_note"] == "This bundle carries no photos."
+    assert "images_note" not in without["inspections"][0]

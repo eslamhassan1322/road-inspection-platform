@@ -25,6 +25,14 @@ of the JPEG, because the record dicts hold the images and the export dumped them
 `images_included: false`, `has_original_image`, `has_annotated_image` and a sentence saying where
 the photos live. A test asserts no image bytes survive in the file.
 
+The same question was asked of the sync bundle, which carries photos by design when
+`include_images=True`. It declared `includes_images` at the top, which is not enough because a
+recipient opens a record rather than a manifest, so each record carrying a photo now carries an
+`images_note` naming the base64 copies, saying they are the copies this application stored, and
+saying that no retention rule reaches them once the file leaves the machine. `docs/PRIVACY.md`
+section 2b records the JSON defect and its fix by commit, rather than reading as though the
+document were always right.
+
 **Verified.** 494 tests pass, 1 skipped (5 new: the cascade deleting photos with their record, the
 orphan branch, the reason recorded per photo, retention leaving the record's facts alone, the
 policy naming every surface, and the JSON export carrying no bytes).

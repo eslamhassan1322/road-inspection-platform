@@ -63,8 +63,27 @@ something else".
 | A sync bundle exported with `include_images=True` | yes, base64 in the bundle | **no** | the bundle records `includes_images: true`; once it leaves, nothing here can recall it. Export without images unless they are needed |
 | The report PDF | the annotated image, when one is stored | **no** | it is a document somebody downloaded; it says on its face that images are not kept in the database |
 | The CSV export | no | not applicable | carries numbers only |
-| The JSON export | **no**, since this audit | not applicable | it used to carry a Python repr of the JPEG bytes. It now carries `images_included: false`, `has_original_image`, `has_annotated_image`, and a sentence saying where the photos actually live |
+| The JSON export | **no**, since this audit | not applicable | it used to carry a Python repr of the JPEG bytes, which was a defect: see 2b. It now carries `images_included: false`, `has_original_image`, `has_annotated_image`, and a sentence saying where the photos actually live |
 | A YOLO labelling export, `data/yolo/images/` | yes, copies of the photos | **no** | it is a training set a person asked for; deleting it is a filesystem action, not something this application does |
+
+### 2b. A defect this document found in itself
+
+Until 2026-12-13 the **JSON export carried the stored photos**. The export dumped the record dicts
+as they came from the database, those dicts hold `original_jpeg` and `annotated_jpeg`, and
+`json.dumps(..., default=str)` turned the JPEG bytes into a Python repr: unreadable, enormous, and
+a photograph inside a file somebody had asked for as numbers. Nothing on the page said so, and the
+retention rule could not reach it once the file was downloaded.
+
+Fixed in `7b5dd42`. The export now strips both image fields, sets `images_included: false`, states
+`has_original_image` and `has_annotated_image` per record, and says in the file where the photos
+actually live. `tests/test_reports.py` asserts that no image bytes survive anywhere in the export.
+
+The same question was asked of the **sync bundle**, which can carry photos by design
+(`include_images=True`). It already declared `includes_images` at the top, which is not enough: a
+recipient opens a record, not a manifest. Each record that carries a photo now carries an
+`images_note` saying it holds base64 JPEG copies, that they are the copies this application
+stored (blurred if blurring was asked for), and that no retention rule reaches them once the file
+leaves the machine. A bundle exported without images says `This bundle carries no photos.`
 
 Two things follow, and they are the honest reading of the section above: the 90-day window is
 true of **this application's live database**, and everything else in the list is either the

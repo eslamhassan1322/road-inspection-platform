@@ -140,10 +140,25 @@ def export_bundle(
                     "SELECT original_jpeg, annotated_jpeg FROM inspection_images WHERE inspection_id = ?", (local_id,)
                 ).fetchone()
                 if image_row:
+                    carried = []
                     for kind in ("original", "annotated"):
                         payload = image_row[f"{kind}_jpeg"]
                         if payload:
                             record[f"{kind}_jpeg_b64"] = base64.b64encode(bytes(payload)).decode("ascii")
+                            carried.append(kind)
+                    if carried:
+                        # The recipient opens a record, not a manifest, so the record says what it is
+                        # holding: base64 JPEG bytes, the copies this application stored (blurred if
+                        # blurring was asked for), and no longer covered by any retention rule once
+                        # the file has left the machine that made it.
+                        record["images_note"] = (
+                            "This record carries the stored photo(s) as base64 JPEG: "
+                            + ", ".join(carried)
+                            + ". They are the copies this application held, so they are blurred if face blurring was "
+                            "asked for when the record was made. Once this bundle leaves the machine that exported it, "
+                            "no retention rule reaches them: the 90-day photo window covers the live database, not a "
+                            "file somebody carries away."
+                        )
             records.append(record)
 
         bundle = {
@@ -153,6 +168,12 @@ def export_bundle(
             "created_at": _now(),
             "record_count": len(records),
             "includes_images": bool(include_images),
+            "images_note": (
+                "This bundle carries stored photos as base64 JPEG in the records that hold them, and says so in each "
+                "of those records. A bundle exported without images carries none."
+                if include_images
+                else "This bundle carries no photos."
+            ),
             "includes_related": bool(include_related),
             "inspections": records,
         }
@@ -883,7 +904,8 @@ def _insert_record(record: dict, db_path: Path | str | None, build_defects: bool
     annotated = _decode(record.get("annotated_jpeg_b64"))
 
     clean = {key: value for key, value in record.items() if key not in ("detections", "video_tracks",
-                                                                       "original_jpeg_b64", "annotated_jpeg_b64")}
+                                                                       "original_jpeg_b64", "annotated_jpeg_b64",
+                                                                       "images_note")}
     clean.pop("id", None)
     # References to rows on the other machine become references to the same fact here, or
     # to nothing at all: an id is never guessed.
