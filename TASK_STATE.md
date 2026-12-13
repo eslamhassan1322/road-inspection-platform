@@ -2,6 +2,50 @@
 
 Updated after every major stage. Newest entry first.
 
+## A backup page, and a bundle that moves records between machines (2026-12-13)
+
+**The page.** `app/backup_page.py` puts the backup actions where he can reach them
+without a terminal: the database's size and row counts, "take a backup", the list of
+copies with a verify button and a download button, a restore that needs the word
+RESTORE typed into a box, and a retention control. The download button is there for
+a reason: a backup that only exists on the laptop that failed is not a backup.
+
+**The bundle.** `app/sync.py` moves records between machines. The desktop application
+is built for a laptop with no network, so its records have to reach the main database
+later, and copying the whole file stops being an option once both sides have records.
+A bundle is JSON: records, their detections, their tracked defects, optionally their
+images.
+
+The one design decision that matters: **identity is a random `record_uid` on every
+record**, not the local row id, because every database starts counting at 1. Import
+only ever adds. A record already present is skipped, never updated and never deleted,
+so a merge cannot silently change a result somebody reviewed - `tests/test_sync.py`
+proves that by editing a record after the first import and importing again.
+
+A repaired record does not arrive looking like open damage: `status` and `resolved_at`
+travel. The id of the inspection that resolved it does not, because it is a row id from
+the other machine.
+
+Schema change: one additive column, `inspections.record_uid`, backfilled once for
+existing rows, with a unique index. The old database is copied before either happens.
+
+Measured here, Linux, CPU only:
+
+* `python -m pytest tests -q` - **190 passed**, 3 warnings, about 6 s (was 178).
+* Export two records from one database, import into an empty one: 2 added, same
+  `record_uid`, different local ids, the video's tracked defect intact.
+* Import the same bundle again: 0 added, 2 already present. Import after editing the
+  target record: the edit survives.
+* A bundle with one record missing its severity: 1 added, 1 rejected with the reason.
+* A dry run reports 1 would be added and writes nothing.
+* The Backup and sync page, driven headlessly: "Take a backup" wrote and verified
+  `inspections-20261213T015343Z.db` (100 KB) on disk, "Build a bundle" produced a
+  download, 0 exceptions.
+
+Not done, and named in the README and `docs/ROADMAP.md`: reviews and their audit
+trail, alerts, surveys, roads and segments do not travel in a bundle, and there is no
+two-way sync or conflict handling.
+
 ## Video defects are tracked, and a photo's quality travels with its record (2026-12-13)
 
 **Video tracking.** Before this, a clip kept the most confident box of each class
@@ -272,7 +316,9 @@ exists for it.
 | 2 | REST API | Tested | `tests/test_api.py`: auth and scopes, fail-closed config, upload limits, coordinate rules, stored record and attribution, three report formats, empty-database reads; plus a live uvicorn run recorded above |
 | 1 | Video tracking | Tested | `tests/test_tracking.py` and `tests/test_video_tracks.py`; a generated clip run end to end; real footage **not measured** |
 | 1 | Photo quality on the record | Tested | `quality_status` and `quality_json` on the inspection row, measured in `app/pipeline.py`; flagged and usable both covered |
-| 1 | Uncertainty, offline sync | Not Started | - |
+| 2 | Backup and restore page | Tested | `app/backup_page.py` in the navigation; backup, verify, download, typed-confirmation restore, retention; exercised headlessly |
+| 2 | Bundle sync (one-way) | Tested | `app/sync.py`, `tests/test_sync.py` (12 tests): identity by `record_uid`, adds only, dry run, rejects a foreign file. Not done: two-way sync, conflict handling, reviews/alerts/surveys/roads |
+| 1 | Uncertainty | Not Started | - |
 
 ## Stage log
 

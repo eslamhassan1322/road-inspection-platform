@@ -163,6 +163,38 @@ curl -X POST http://127.0.0.1:8000/api/v1/analyze \
 Full details, including what the API deliberately does not do yet (no user
 accounts, no roles, no rate limiting), are in [docs/API.md](docs/API.md).
 
+## Backup, restore and moving records
+
+The inspection records are the only thing in this project that cannot be rebuilt
+from code, so copies are not an afterthought:
+
+```bash
+python -m app.backup                  # copy now, verified before it is trusted
+python -m app.backup list             # what copies exist
+python -m app.backup verify FILE      # open it and count its rows
+python -m app.backup restore FILE     # asks first, and keeps the file it replaces
+python -m app.backup prune --keep 30  # drop the oldest beyond a limit
+```
+
+A copy is taken with SQLite's own online backup API, not with a file copy, so it is
+consistent even while the application is running. The database is also copied
+automatically before any change to its structure.
+
+The same actions are on the **Backup and sync** page, which adds two things the
+command line cannot: a download button, because a backup that only exists on the
+laptop that failed is not a backup, and a restore that needs the word RESTORE typed
+into a box rather than a click.
+
+**Moving records between machines.** A laptop working offline writes to its own
+database. A bundle is a JSON file of its records, their detections and their tracked
+defects, and importing one **only adds**: a record that is already there is skipped,
+never changed, so a merge cannot overwrite a result somebody reviewed. Every record
+carries a random `record_uid`, because local row ids collide across databases.
+
+Not carried by a bundle in this version: reviews and their audit trail, alerts,
+surveys, roads and segments, and the link from a repaired defect to the inspection
+that resolved it. Importing is one-way; there is no two-way sync.
+
 ## Design decisions worth knowing
 
 **Four classes, not five.** RDD2022 annotates D00, D10, D20 and D40. Some

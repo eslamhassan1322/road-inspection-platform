@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,7 +76,8 @@ CREATE TABLE IF NOT EXISTS inspections (
     segment_id       INTEGER,
     created_by       TEXT,
     quality_status   TEXT,
-    quality_json     TEXT
+    quality_json     TEXT,
+    record_uid       TEXT
 );
 
 -- A road is a named, durable identity for a stretch of carriageway. Inspections
@@ -266,6 +268,7 @@ _ADDED_COLUMNS = [
     ("created_by", "TEXT"),
     ("quality_status", "TEXT"),
     ("quality_json", "TEXT"),
+    ("record_uid", "TEXT"),
 ]
 
 
@@ -308,6 +311,13 @@ def init_db(db_path: Path | str | None = None) -> None:
             if column not in existing:
                 connection.execute(f"ALTER TABLE inspections ADD COLUMN {column} {column_type}")
 
+        # A record needs an identity that survives being exported from one machine
+        # and imported into another; the row id does not, because every database
+        # starts counting at 1. Existing rows get one here, once.
+        for row in connection.execute("SELECT id FROM inspections WHERE record_uid IS NULL OR record_uid = ''").fetchall():
+            connection.execute("UPDATE inspections SET record_uid = ? WHERE id = ?", (uuid.uuid4().hex, row["id"]))
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_uid ON inspections(record_uid)")
+
 
 def save_inspection(
     record: dict,
@@ -332,8 +342,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, record_uid
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -371,6 +381,7 @@ def save_inspection(
                 record.get("created_by"),
                 record.get("quality_status"),
                 record.get("quality_json"),
+                record.get("record_uid") or uuid.uuid4().hex,
             ),
         )
         inspection_id = int(cursor.lastrowid)

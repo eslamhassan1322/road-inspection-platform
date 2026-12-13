@@ -1,0 +1,248 @@
+"""The backup and sync page: copies, a restore that asks twice, and moving records.
+
+Why it exists: `app/backup.py` and `app/sync.py` are useful only if a person can
+reach them. This page is that surface. It is deliberately the plainest page in the
+application, because everything on it is about not losing data.
+
+Three rules the page keeps:
+
+* **A destructive action asks for the word, not for a click.** Restoring replaces
+  the live database, so it needs the word RESTORE typed into a box. A mis-click on a
+  laptop trackpad must not be able to do it.
+* **The page never says a copy is good without opening it.** "Verify" runs the same
+  check a restore runs.
+* **An import is previewed before it is applied.** The dry run reports what would be
+  added, what is already there and what would be rejected, and nothing is written
+  until the person presses the second button.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from app import backup, database, sync
+from app.config import DB_PATH
+
+
+def _human_size(byte_count: int) -> str:
+    size = float(byte_count)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} B"
+        size /= 1024
+    return f"{size:.1f} GB"
+
+
+def _database_facts(db_path: Path) -> dict:
+    facts = {"path": str(db_path), "exists": db_path.is_file()}
+    facts["bytes"] = db_path.stat().st_size if facts["exists"] else 0
+    if facts["exists"]:
+        totals = database.summary(db_path=db_path)
+        facts["inspections"] = totals.get("inspections", 0)
+        facts["detections"] = totals.get("detections", 0)
+        facts["open_defects"] = len(database.open_defects(limit=1000, db_path=db_path))
+    else:
+        facts.update({"inspections": 0, "detections": 0, "open_defects": 0})
+    return facts
+
+
+def render() -> None:
+    st.subheader("Backup, restore and sync")
+    st.caption(
+        "The records are the only thing in this project that cannot be rebuilt from code. "
+        "A copy is taken with SQLite's own backup API, so it is consistent even while the "
+        "application is running, and every copy is opened and counted before it is trusted."
+    )
+
+    db_path = Path(DB_PATH)
+    facts = _database_facts(db_path)
+
+    st.markdown("#### Where the records live")
+    left, middle, right, last = st.columns(4)
+    left.metric("Inspections", facts["inspections"])
+    middle.metric("Detections", facts["detections"])
+    right.metric("Open defects", facts["open_defects"])
+    last.metric("Database size", _human_size(facts["bytes"]))
+    st.caption(f"File: `{facts['path']}`" + ("" if facts["exists"] else " (not created yet)"))
+
+    st.divider()
+
+    # -- take a copy -------------------------------------------------------
+    st.markdown("#### Back up now")
+    st.caption(f"Copies are written to `{backup.DEFAULT_BACKUP_DIR}` and named with the UTC time.")
+    if st.button("Take a backup", type="primary", key="backup-now"):
+        try:
+            result = backup.backup_database(db_path)
+        except backup.BackupError as error:
+            st.error(str(error))
+        else:
+            st.success(
+                f"Copy written and verified: {Path(result['path']).name} "
+                f"({_human_size(result['bytes'])}), holding {result['counts'].get('inspections', 0)} inspection(s)."
+            )
+
+    # -- the copies that exist --------------------------------------------
+    st.markdown("#### Copies on this machine")
+    copies = backup.list_backups()
+    if not copies:
+        st.info("No copies yet. A copy is also taken automatically before any change to the database structure.")
+    else:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Copy": entry["name"],
+                        "Written (UTC)": entry["modified_at"],
+                        "Size": _human_size(entry["bytes"]),
+                    }
+                    for entry in copies
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+
+        chosen = st.selectbox("Choose a copy", [entry["name"] for entry in copies], key="backup-chosen")
+        chosen_path = next(entry["path"] for entry in copies if entry["name"] == chosen)
+
+        verify_col, download_col = st.columns(2)
+        with verify_col:
+            if st.button("Check this copy", key="backup-verify"):
+                try:
+                    report = backup.verify_backup(chosen_path)
+                except backup.BackupError as error:
+                    st.error(str(error))
+                else:
+                    st.success(
+                        f"This copy is readable: integrity {report['integrity']}, "
+                        f"{report['counts'].get('inspections', 0)} inspection(s), "
+                        f"{report['counts'].get('detections', 0)} detection(s)."
+                    )
+        with download_col:
+            st.download_button(
+                "Download this copy",
+                data=Path(chosen_path).read_bytes(),
+                file_name=chosen,
+                mime="application/octet-stream",
+                key="backup-download",
+                help="Take it off this machine. A backup that only exists on the laptop that failed is not a backup.",
+            )
+
+        # -- restore -------------------------------------------------------
+        st.markdown("#### Restore from a copy")
+        st.warning(
+            "Restoring **replaces** the live database with the chosen copy. The current database is copied first, "
+            "so the restore can itself be undone, but any record added after the copy was taken will not be in the "
+            "restored database."
+        )
+        confirmation = st.text_input(
+            "Type RESTORE to confirm",
+            key="backup-restore-word",
+            placeholder="RESTORE",
+            help="A typed word, not a click: this is the one action on the site that overwrites records.",
+        )
+        if st.button("Restore this copy", key="backup-restore", disabled=confirmation.strip().upper() != "RESTORE"):
+            try:
+                result = backup.restore_database(chosen_path, db_path, confirm=True)
+            except backup.BackupError as error:
+                st.error(str(error))
+            else:
+                st.success(
+                    f"Restored {result['counts'].get('inspections', 0)} inspection(s) from {Path(chosen_path).name}. "
+                    f"The database it replaced was kept at {Path(result['previous_copy']).name if result['previous_copy'] else 'nowhere'}."
+                )
+                st.rerun()
+
+    # -- retention ---------------------------------------------------------
+    st.markdown("#### How many copies to keep")
+    keep_col, prune_col = st.columns([1, 2])
+    with keep_col:
+        keep = st.number_input("Keep", min_value=1, max_value=200, value=backup.KEEP_BACKUPS, step=1, key="backup-keep")
+    with prune_col:
+        st.caption(
+            f"{len(copies)} copy(ies) exist. Pruning removes the oldest beyond the number kept and never removes the "
+            "newest one."
+        )
+        if st.button("Remove older copies", key="backup-prune", disabled=len(copies) <= keep):
+            removed = backup.prune(int(keep))
+            st.success(f"Removed {len(removed)} old copy(ies).")
+
+    st.divider()
+
+    # -- move records between machines ------------------------------------
+    st.markdown("#### Move records to another machine")
+    st.caption(
+        "A bundle is a JSON file of records, their detections and their tracked defects. It is how a laptop that "
+        "worked offline reaches the main database. Importing only ever **adds**: a record that is already there is "
+        "skipped, never changed, so a merge cannot overwrite a result somebody reviewed."
+    )
+
+    export_col, import_col = st.columns(2)
+
+    with export_col:
+        st.markdown("**Export from this database**")
+        include_images = st.checkbox(
+            "Include stored images",
+            value=False,
+            key="sync-include-images",
+            help="Large. Most records do not keep their image.",
+        )
+        if st.button("Build a bundle", key="sync-export"):
+            bundle = sync.export_bundle(include_images=include_images)
+            st.session_state["sync_bundle"] = sync.bundle_to_bytes(bundle)
+            st.session_state["sync_bundle_count"] = bundle["record_count"]
+
+        if st.session_state.get("sync_bundle"):
+            st.download_button(
+                f"Download {st.session_state.get('sync_bundle_count', 0)} record(s)",
+                data=st.session_state["sync_bundle"],
+                file_name=f"road-inspection-bundle-{facts['inspections']}.json",
+                mime="application/json",
+                key="sync-download",
+            )
+
+    with import_col:
+        st.markdown("**Import into this database**")
+        uploaded = st.file_uploader("Bundle", type=["json"], key="sync-upload", accept_multiple_files=False)
+        if uploaded is not None:
+            payload = uploaded.getvalue()
+            if st.button("Check this bundle", key="sync-preview"):
+                try:
+                    preview = sync.import_bundle(payload, dry_run=True)
+                except sync.SyncError as error:
+                    st.error(str(error))
+                else:
+                    st.session_state["sync_preview"] = preview
+                    st.session_state["sync_payload"] = payload
+                    st.info(
+                        f"Would add {preview['added']} record(s); {preview['already_present']} already present; "
+                        f"{preview['rejected']} rejected."
+                    )
+                    for reason in preview["reasons"][:5]:
+                        st.caption(f"- {reason}")
+
+            preview = st.session_state.get("sync_preview")
+            if preview and st.session_state.get("sync_payload"):
+                label = f"Import {preview['added']} record(s)" if preview["added"] else "Nothing new to import"
+                if st.button(label, key="sync-import", type="primary", disabled=preview["added"] == 0):
+                    try:
+                        result = sync.import_bundle(st.session_state["sync_payload"])
+                    except sync.SyncError as error:
+                        st.error(str(error))
+                    else:
+                        st.success(
+                            f"Imported {result['added']} record(s); {result['already_present']} were already here; "
+                            f"{result['rejected']} rejected."
+                        )
+                        st.session_state.pop("sync_preview", None)
+                        st.session_state.pop("sync_payload", None)
+                        st.rerun()
+
+    st.caption(
+        "Not carried by a bundle in this version: reviews and their audit trail, alerts, surveys, roads and "
+        "segments, and the link from a repaired defect to the inspection that resolved it."
+    )

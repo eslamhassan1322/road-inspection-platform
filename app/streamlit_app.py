@@ -51,6 +51,7 @@ from app import (  # noqa: E402
     map_page,
     quality,
     alerts_page,
+    backup_page,
     rci_page,
     review_page,
     roads_page,
@@ -1823,6 +1824,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
             pages.insert(3, "Labelling (Egyptian set)")
         pages.insert(len(pages) - 1, "Threshold trade-off")
         pages.insert(len(pages) - 1, "Model card")
+        pages.insert(len(pages) - 1, "Backup and sync")
         page = st.radio(
             "Navigate",
             pages,
@@ -1908,6 +1910,8 @@ def main() -> None:
         page_threshold(conf)
     elif page == "Model card":
         page_model_card()
+    elif page == "Backup and sync":
+        backup_page.render()
     else:
         page_about(detector, status)
 

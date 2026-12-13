@@ -157,6 +157,9 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | API, live under uvicorn | `/health` ok, `/docs` 200, `/api/v1/model` reported `best.pt@288b620a` with classes D00/D10/D20/D40 and the committed metrics |
 | API, a real photo | 1920x1440 pothole photo over HTTP: D40 at 0.338, severity Low 23.0, priority 34.5 on highway, record stored with `created_by: inspector`, PDF 3,413 bytes |
 | API, no key | 401 on a read endpoint |
+| Backup page, take a copy | "Take a backup" wrote and verified `inspections-20261213T015343Z.db` (100 KB) on disk, 0 exceptions |
+| Backup page, export | "Build a bundle" produced a download button for 0 records on an empty database, 0 exceptions |
+| Bundle sync | 12 unit tests: import adds, a second import adds nothing, an edited record is not overwritten, a dry run writes nothing, a foreign file is refused |
 
 Not tested: the video page in a browser (its summary and storage were exercised
 directly), real road footage, Windows, and any multi-user behaviour.
