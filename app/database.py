@@ -322,6 +322,14 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     created_at        TEXT NOT NULL
 );
 
+-- Which shape changes have already been applied here. A pre-migration copy is written once
+-- per change, not once per start: the point is to have the rows before the shape moves, and
+-- that only happens the first time.
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name       TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS device (
     id         TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -452,6 +460,9 @@ def connect(db_path: Path | str | None = None):
 def init_db(db_path: Path | str | None = None) -> None:
     """Create the tables if they are not there yet. Safe to call on every run."""
     path = Path(db_path) if db_path else DB_PATH
+    # Whether there is anything worth protecting: a file that did not exist before this call
+    # has no rows, so a copy of it would be a copy of nothing.
+    had_a_database = path.is_file() and path.stat().st_size > 0
     with connect(db_path) as connection:
         connection.executescript(SCHEMA)
         existing = {row["name"] for row in connection.execute("PRAGMA table_info(inspections)")}
@@ -460,7 +471,11 @@ def init_db(db_path: Path | str | None = None) -> None:
             columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
             if "uid" not in columns:
                 pending.append(("uid", "TEXT"))
-        if pending and path.is_file():
+        signature = "|".join(sorted(f"{name}" for name in pending))
+        already_applied = bool(pending) and connection.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = ?", (signature,)
+        ).fetchone() is not None
+        if pending and had_a_database and not already_applied:
             # An older database is about to change shape. The rows are the only
             # thing here that cannot be rebuilt, so a dated copy is written first.
             # A fresh database has no pending columns, so nothing is copied then.
@@ -470,6 +485,10 @@ def init_db(db_path: Path | str | None = None) -> None:
         for column, column_type in _ADDED_COLUMNS:
             if column not in existing:
                 connection.execute(f"ALTER TABLE inspections ADD COLUMN {column} {column_type}")
+        if pending:
+            connection.execute(
+                "INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)", (signature, _now())
+            )
 
         # A record needs an identity that survives being exported from one machine
         # and imported into another; the row id does not, because every database

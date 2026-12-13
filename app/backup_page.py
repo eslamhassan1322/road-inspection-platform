@@ -25,6 +25,10 @@ import pandas as pd
 import streamlit as st
 
 from app import backup, database, defects, privacy, sync, sync_report
+
+# How many copies the page lists before putting the rest behind an expander. A migration
+# can leave a run of identical copies, and a table of them hides the one being looked for.
+RECENT_COPIES = 5
 from app.config import DB_PATH
 
 
@@ -91,20 +95,31 @@ def render() -> None:
     if not copies:
         st.info("No copies yet. A copy is also taken automatically before any change to the database structure.")
     else:
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "Copy": entry["name"],
-                        "Written (UTC)": entry["modified_at"],
-                        "Size": _human_size(entry["bytes"]),
-                    }
-                    for entry in copies
-                ]
-            ),
-            hide_index=True,
-            width="stretch",
+        def _copy_table(entries: list[dict]) -> None:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "Copy": entry["name"],
+                            "Written (UTC)": entry["modified_at"],
+                            "Size": _human_size(entry["bytes"]),
+                        }
+                        for entry in entries
+                    ]
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+
+        newest = copies[:RECENT_COPIES]
+        st.caption(
+            f"{len(copies)} copy(ies) exist. The newest {len(newest)} are below, because a wall of identical "
+            f"migration copies hides the one you are looking for; the rest are behind the expander."
         )
+        _copy_table(newest)
+        if len(copies) > len(newest):
+            with st.expander(f"Show all {len(copies)} copies"):
+                _copy_table(copies)
 
         chosen = st.selectbox("Choose a copy", [entry["name"] for entry in copies], key="backup-chosen")
         chosen_path = next(entry["path"] for entry in copies if entry["name"] == chosen)
