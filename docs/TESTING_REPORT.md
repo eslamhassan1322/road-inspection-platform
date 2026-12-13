@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 488 passed, 1 skipped
+## 1. Unit tests - 494 passed, 1 skipped
 
 ```
 python -m pytest tests -q
-488 passed, 1 skipped, 3 warnings in 17.8s
+494 passed, 1 skipped, 3 warnings in 17.7s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 488 passed, 1 skipped, 3 warnings, 17.8 s (count on main after the sync, privacy and along-road rounds; the skip needs an exported ONNX model) |
+| Unit tests | `python -m pytest tests -q` - 494 passed, 1 skipped, 3 warnings, 17.7 s (count on main after the sync, privacy and along-road rounds; the skip needs an exported ONNX model) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -168,6 +168,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 | Score levels, unit tests | 15 tests in `tests/test_rci_levels.py`: two exact pre-change scores are pinned (99.4 and 31.2) so the formula cannot drift, a frame score equals the road score over the same single record, coverage counts inspections/days/span/surveys, 1 photo and 2 inspections and 3-on-one-day all stay provisional, 3 on 2 days is a road score, a malformed timestamp does not invent a day, the three labels are distinct, and the teaching sentence contains no apology |
 | Along-road positioning, unit tests | 23 tests in `tests/test_along_road.py`: path length is the sum of the legs; a chord across a right-angled bend is `hypot(leg1, leg2)`, more than a fifth short; a fix on the first leg and one past the bend are placed by distance along; a fix off the road is refused rather than clamped; no coordinate, no accuracy, no geometry, no stated tolerance each refuse with their own reason; a stated tolerance widens what counts as on the road; the migration turns two-endpoint segments into two points, keeps and names the ones it cannot, and runs once; a saved record is placed and its coordinate never moves; the pass view orders by `along_m` and lists the unplaced records with their reasons |
+| Privacy coverage | 5 new tests in `tests/test_privacy.py` and `tests/test_reports.py`: deleting a record deletes its photos through the cascade; a photo whose record is gone is found and removed, with the reason recorded; the reason names the window when the photo is merely old; retention leaves the record and its severity intact; the policy names every surface a photo can reach; and the JSON export carries no image bytes, only the flags saying an image exists. The audit itself is the table in `docs/PRIVACY.md` section 2a, one row per surface, with the reach of the command stated for each |
 | The demo seed | 6 tests in `tests/test_demo_seed.py`: every row written carries the seed name and the name survives in the row itself; the same command on two fresh databases produces identical records; a database holding a record refuses the seed without `--replace`; `--replace` removes the seeded rows and keeps the real one; a different seed name is refused even with `--replace` and goes ahead only with `--force-other-seed`; the counts report 3 seeded of 4. Run for real: `roads 1, segments 2, inspections 3, alerts 1`, `inspections: 3 seeded of 11`, second run refused. In the browser the History page printed `3 of the 11 inspection(s) on this page are seeded demo rows` |
 | Band thresholds as settings, unit tests | 9 tests in `tests/test_band_settings.py`: the shipped defaults and an empty notice; a change stored with a name and appended to a history the database refuses to update; a change with no name refused; thresholds that cannot band anything refused (Medium above High, equal, out of range); a band computed at other thresholds, and its label; each review-state condition alone and all three together, with the reason named; the promise that the review state moves no band and no stored field; the per-record stamp, including a record saved without one keeping NULL; and the CSV carrying the thresholds each record used |
 | The detection table at two widths | The nine-column grid clipped the box coordinates and cut the reason to "its class" on the record view. The table is now drawn inside a container that scrolls sideways, with the confidence and its band in one cell and the review state with its reason in another. At 1500 px every column is visible, including `Box (x1, y1, x2, y2)` = `10, 10, 60, 60` and `Area of frame` = `2.00%`; at 980 px the reasons read in full (`needs review: class not supported`, `needs review: band is Low`) and the box columns are reached by scrolling the container. Both screenshots inspected |

@@ -2,6 +2,33 @@
 
 Updated after every major stage. Newest entry first.
 
+## Privacy coverage: every surface a photo reaches (2026-12-13)
+
+The 90-day photo window was true of one surface and described as if it were true of the system.
+It is now a table in `docs/PRIVACY.md`, section 2a, with the same list in
+`privacy.retention_policy()["surfaces_reached"]` so the code and the document cannot drift.
+
+Reached by `python -m app.privacy retention --apply`: the live database's `inspection_images`
+(older than the window, or `--days 0` for all), and - since this audit - a photo whose record was
+deleted, which is reported as its own reason. That case cannot arise normally, because
+`inspection_images.inspection_id` cascades, so it is there for a database written with foreign
+keys off.
+
+Not reached, each named rather than implied: a second database file (the desktop app's `--db`
+path, an API installation elsewhere) unless the command is given the same path; database copies
+in `data/app/backups/`, which the backup prune only bounds to the newest 30; a sync bundle
+exported with `include_images=True`; the report PDF, which carries the annotated image; and a YOLO
+labelling export, which is a dataset on disk.
+
+One real fix came out of the audit: the **JSON export carried the photo bytes** as a Python repr
+of the JPEG, because the record dicts hold the images and the export dumped them. It now carries
+`images_included: false`, `has_original_image`, `has_annotated_image` and a sentence saying where
+the photos live. A test asserts no image bytes survive in the file.
+
+**Verified.** 494 tests pass, 1 skipped (5 new: the cascade deleting photos with their record, the
+orphan branch, the reason recorded per photo, retention leaving the record's facts alone, the
+policy naming every surface, and the JSON export carrying no bytes).
+
 ## A reproducible demo seed, and every seeded row says so (2026-12-13)
 
 `python -m app.demo_seed` writes the demonstration dataset: one road, two segments with geometry

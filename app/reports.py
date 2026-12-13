@@ -113,12 +113,35 @@ def build_csv(inspections: list[dict]) -> bytes:
 
 
 def build_json(inspections: list[dict]) -> bytes:
-    """The full record, including the settings each inspection ran with."""
+    """The full record, including the settings each inspection ran with.
+
+    The photos are deliberately **not** in this file. The record dicts carry the image bytes, and
+    dumping them put a Python repr of a JPEG into a JSON export: unreadable, enormous, and a
+    disclosure nobody asked for in a file they thought was numbers. Each record says instead
+    whether an image exists and that it is not here, so a reader knows to fetch it from the
+    application rather than assuming there was none.
+    """
+    cleaned = []
+    for inspection in inspections:
+        record = {
+            key: value for key, value in inspection.items()
+            if key not in ("original_jpeg", "annotated_jpeg")
+        }
+        record["images_included"] = False
+        record["has_original_image"] = bool(inspection.get("original_jpeg"))
+        record["has_annotated_image"] = bool(inspection.get("annotated_jpeg"))
+        cleaned.append(record)
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "application": "Smart Road Inspection Platform",
-        "inspection_count": len(inspections),
-        "inspections": inspections,
+        "inspection_count": len(cleaned),
+        "images_included": False,
+        "images_note": (
+            "This export carries no photos. The stored images stay in the application's database and are "
+            "subject to its retention rule; ask the application for them, or export the PDF report, which "
+            "carries the annotated image when one is stored."
+        ),
+        "inspections": cleaned,
     }
     return json.dumps(payload, indent=2, default=str).encode("utf-8")
 

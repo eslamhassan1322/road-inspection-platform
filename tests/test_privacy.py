@@ -12,6 +12,7 @@ photo with no face - so neither can end up recorded as "blurred".
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -269,3 +270,99 @@ def test_the_written_policy_exists_and_names_the_same_window():
     assert f"{privacy.IMAGE_RETENTION_DAYS} days" in text
     assert "licence plate" in text.lower()
     assert "0.85" in text
+
+
+# -- what the retention rule can and cannot reach ---------------------------
+
+
+def _store_photo(path, inspection_id, stored_at="2026-12-01T00:00:00+00:00"):
+    with database.connect(path) as connection:
+        connection.execute(
+            "INSERT OR REPLACE INTO inspection_images (inspection_id, original_jpeg, annotated_jpeg, stored_at) "
+            "VALUES (?, ?, ?, ?)",
+            (inspection_id, b"original", b"annotated", stored_at),
+        )
+
+
+def _record(path, created_at="2026-12-01T00:00:00+00:00") -> int:
+    return database.save_inspection(
+        {
+            "source_type": "image",
+            "source_name": "photo.jpg",
+            "location": "Ring Road",
+            "severity_level": "Low",
+            "severity_score": 10.0,
+            "severity_reasons": ["one defect detected"],
+            "created_at": created_at,
+        },
+        [],
+        db_path=path,
+    )
+
+
+def test_deleting_a_record_deletes_its_photos_through_the_cascade(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    inspection_id = _record(path)
+    _store_photo(path, inspection_id)
+    assert database.delete_inspection(inspection_id, db_path=path) is True
+    with database.connect(path) as connection:
+        left = connection.execute("SELECT COUNT(*) AS n FROM inspection_images").fetchone()["n"]
+    assert left == 0
+
+
+def test_the_retention_plan_finds_a_photo_whose_record_is_gone(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    inspection_id = _record(path)
+    _store_photo(path, inspection_id)
+    # An orphan as an older build (or another tool with foreign keys off) could leave it: the
+    # record goes and the photo does not, because nothing cascaded.
+    with sqlite3.connect(path) as connection:
+        connection.execute("DELETE FROM inspections WHERE id = ?", (inspection_id,))
+    with database.connect(path) as connection:
+        assert connection.execute("SELECT COUNT(*) AS n FROM inspection_images").fetchone()["n"] == 1
+    plan = privacy.plan_image_retention(days=90, db_path=path)
+    assert plan["count"] == 1 and plan["orphaned"] == 1
+    assert plan["photos"][0]["reason"] == "the record it belonged to was deleted"
+    applied = privacy.apply_image_retention(days=90, db_path=path)
+    assert applied["deleted"] == 1
+    with database.connect(path) as connection:
+        assert connection.execute("SELECT COUNT(*) AS n FROM inspection_images").fetchone()["n"] == 0
+
+
+def test_the_retention_plan_says_why_each_photo_is_due(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    inspection_id = _record(path)
+    _store_photo(path, inspection_id, stored_at="2020-01-01T00:00:00+00:00")
+    plan = privacy.plan_image_retention(days=90, db_path=path)
+    assert plan["aged"] == 1 and plan["orphaned"] == 0
+    assert plan["photos"][0]["reason"] == "older than the window"
+
+
+def test_retention_leaves_the_record_and_its_facts_alone(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    inspection_id = _record(path)
+    _store_photo(path, inspection_id, stored_at="2020-01-01T00:00:00+00:00")
+    privacy.apply_image_retention(days=90, db_path=path)
+    stored = database.get_inspection(inspection_id, db_path=path)
+    assert stored is not None and stored["severity_level"] == "Low"
+
+
+def test_the_policy_names_every_surface_a_photo_can_reach():
+    """A retention claim is only worth what it covers, so the surfaces are listed in code too."""
+    surfaces = privacy.retention_policy()["surfaces_reached"]
+    assert set(surfaces) == {
+        "live database",
+        "second database file",
+        "database copies",
+        "sync bundle with images",
+        "report PDF",
+        "JSON export",
+        "YOLO labelling export",
+    }
+    assert surfaces["JSON export"] == "carries no photos"
+    assert surfaces["live database"].startswith("reached")
+    assert surfaces["sync bundle with images"].startswith("not reached")

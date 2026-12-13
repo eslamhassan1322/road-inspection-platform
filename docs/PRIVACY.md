@@ -48,6 +48,30 @@ photos, so the photo window does not reach into copies taken before it.
 **Exports are yours.** A CSV, PDF or bundle you export leaves this application, and
 nothing here can delete or recall it.
 
+### 2a. Every surface a photo can reach, and whether the retention rule reaches it
+
+The word "retention" is only worth what it covers, so this is the whole list. "Reached" means
+`python -m app.privacy retention --apply` deletes the photo; it never means "eventually, by
+something else".
+
+| Surface | Holds a photo | Reached by the retention command | If not, what limits it |
+| --- | --- | --- | --- |
+| The live database, `inspection_images` | yes, when the inspector ticks **Keep this image** | **yes**, when the photo is older than the window, and immediately with `--days 0` | nothing else; the command is the control and nothing runs on a timer |
+| A photo whose record was deleted | only in a database written by a tool with foreign keys off | **yes**, reported as `the record it belonged to was deleted` | normally impossible: `inspection_images.inspection_id` cascades, so deleting a record deletes its photos |
+| A second database file, such as the desktop app's `--db` path or an API installation pointed elsewhere | yes | **only if the command is given the same `--db`** | named limit: the default path is `data/app/inspections.db`, and the command cannot know about a file it was not told about |
+| Database copies in `data/app/backups/` | yes, whatever the live file held when the copy was taken | **no** | the backup prune keeps the newest 30; a copy taken before a photo expired holds that photo until the copy is dropped |
+| A sync bundle exported with `include_images=True` | yes, base64 in the bundle | **no** | the bundle records `includes_images: true`; once it leaves, nothing here can recall it. Export without images unless they are needed |
+| The report PDF | the annotated image, when one is stored | **no** | it is a document somebody downloaded; it says on its face that images are not kept in the database |
+| The CSV export | no | not applicable | carries numbers only |
+| The JSON export | **no**, since this audit | not applicable | it used to carry a Python repr of the JPEG bytes. It now carries `images_included: false`, `has_original_image`, `has_annotated_image`, and a sentence saying where the photos actually live |
+| A YOLO labelling export, `data/yolo/images/` | yes, copies of the photos | **no** | it is a training set a person asked for; deleting it is a filesystem action, not something this application does |
+
+Two things follow, and they are the honest reading of the section above: the 90-day window is
+true of **this application's live database**, and everything else in the list is either the
+user's own export or a copy that outlives the window. `python -m app.privacy retention --days 0
+--apply` followed by `python -m app.backup prune --keep 0` is the closest this application can
+come to a clean sweep, and even then an exported bundle, PDF or dataset is out of reach.
+
 ## 3. Who can see it
 
 Inside the application: five roles, one permission per page, and a page with no

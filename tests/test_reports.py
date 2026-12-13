@@ -68,3 +68,18 @@ def test_pdf_is_a_real_pdf():
 def test_pdf_without_an_image_still_builds():
     data = build_pdf(sample_inspection(), annotated_image_bytes=None)
     assert data.startswith(b"%PDF")
+
+
+def test_the_json_export_carries_no_photo_bytes():
+    """A JSON export is numbers and words. A JPEG repr in it is a disclosure and a huge file."""
+    inspection = sample_inspection()
+    inspection["original_jpeg"] = b"\xff\xd8\xff\xe0 binary"
+    inspection["annotated_jpeg"] = b"\xff\xd8\xff\xe0 binary too"
+    payload = json.loads(build_json([inspection]).decode("utf-8"))
+    assert payload["images_included"] is False
+    assert "no photos" in payload["images_note"]
+    record = payload["inspections"][0]
+    assert "original_jpeg" not in record and "annotated_jpeg" not in record
+    assert record["has_original_image"] is True and record["has_annotated_image"] is True
+    # Nothing that looks like image bytes survives anywhere in the file.
+    assert "\\xff\\xd8" not in payload.__str__()

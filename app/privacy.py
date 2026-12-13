@@ -271,6 +271,15 @@ def retention_policy() -> dict:
         "exports": (
             "A CSV, PDF or bundle you export is yours: it leaves this application and nothing here can delete it."
         ),
+        "surfaces_reached": {
+            "live database": "reached, for photos older than the window, and for a photo whose record was deleted",
+            "second database file": "reached only when the command is given the same --db path",
+            "database copies": "not reached; the backup prune keeps the newest copies",
+            "sync bundle with images": "not reached; it leaves the application",
+            "report PDF": "not reached; it leaves the application",
+            "JSON export": "carries no photos",
+            "YOLO labelling export": "not reached; it is a dataset on disk",
+        },
         "faces": (
             "Face blurring is off by default and applies only to the copies stored with a record. When the detector is "
             "unavailable the record says so; it never claims a photo was blurred when it was not."
@@ -285,7 +294,7 @@ def plan_image_retention(days: int = IMAGE_RETENTION_DAYS, db_path=None) -> dict
     """Which stored photos are older than the window, without deleting anything."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     with database.connect(db_path) as connection:
-        rows = connection.execute(
+        aged = connection.execute(
             """
             SELECT im.inspection_id AS inspection_id, im.stored_at AS stored_at,
                    i.report_reference AS report_reference, i.created_at AS created_at
@@ -295,11 +304,28 @@ def plan_image_retention(days: int = IMAGE_RETENTION_DAYS, db_path=None) -> dict
             """,
             (cutoff,),
         ).fetchall()
+        # ``inspection_images.inspection_id`` cascades, so a photo normally goes when its record
+        # goes. This branch covers a database written by something that had foreign keys off -
+        # an older build, or another tool - where a photo can outlive its record, have no page
+        # that shows it, and be invisible to the join above. It is still a photo of a road.
+        orphaned = connection.execute(
+            """
+            SELECT im.inspection_id AS inspection_id, im.stored_at AS stored_at,
+                   NULL AS report_reference, NULL AS created_at
+            FROM inspection_images im LEFT JOIN inspections i ON i.id = im.inspection_id
+            WHERE i.id IS NULL
+            ORDER BY im.stored_at
+            """
+        ).fetchall()
+    photos = [{**dict(row), "reason": "older than the window"} for row in aged]
+    photos += [{**dict(row), "reason": "the record it belonged to was deleted"} for row in orphaned]
     return {
         "days": days,
         "cutoff": cutoff,
-        "count": len(rows),
-        "photos": [dict(row) for row in rows],
+        "count": len(photos),
+        "aged": len(aged),
+        "orphaned": len(orphaned),
+        "photos": photos,
     }
 
 
