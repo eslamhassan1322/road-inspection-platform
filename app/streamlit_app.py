@@ -1744,6 +1744,23 @@ def page_video(detector: DamageDetector, status: dict, conf: float, iou: float) 
 # page: history
 # ---------------------------------------------------------------------------
 
+def seeded_banner(records: list[dict], noun: str = "record") -> None:
+    """Say how many of the rows on this page came from a seed, and from which one.
+
+    A count, not a hint: a page that says "some rows are seeded" leaves the reader to guess which
+    ones, and guessing is what this is here to prevent.
+    """
+    seeded = [row for row in records if row.get("seeded")]
+    if not seeded:
+        return
+    names = ", ".join(sorted({str(row["seeded"]) for row in seeded}))
+    st.warning(
+        f"**{len(seeded)} of the {len(records)} {noun}(s) on this page are seeded demo rows**, not measured "
+        f"inspections (seed: {names}). Each of them carries the seed name in its own row, so it stays marked in "
+        "an export or a copied database."
+    )
+
+
 def page_history() -> None:
     """Search, filter, open and delete stored inspections."""
     page_header("Inspection history", "Every stored record, searchable and filterable. The history survives restarts.")
@@ -1792,6 +1809,8 @@ def page_history() -> None:
         width="stretch",
     )
 
+    seeded_banner(records, noun="inspection")
+
     st.markdown("#### " + tr("Open a record"))
     options = {f'{row["report_reference"]} - {row["created_at"]} ({row["severity_level"]})': row["id"] for row in records}
     choice = st.selectbox("Inspection", list(options.keys()))
@@ -1801,6 +1820,11 @@ def page_history() -> None:
         return
 
     muted("Produced by: " + versions.describe(record) + ".")
+    if record.get("seeded"):
+        st.warning(
+            f"This record is a **seeded demo row** from `{record['seeded']}`, not a measured inspection. It carries "
+            "the seed name in its own row, so the marking survives an export."
+        )
     band_banner(_record_thresholds(record))
     left, right = st.columns([1.2, 1])
     with left:

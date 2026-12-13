@@ -2,6 +2,34 @@
 
 Updated after every major stage. Newest entry first.
 
+## A reproducible demo seed, and every seeded row says so (2026-12-13)
+
+`python -m app.demo_seed` writes the demonstration dataset: one road, two segments with geometry
+and stated tolerances, three inspections (one placed, one unplaceable with its reason, one on the
+other segment), their detections, and an alert moved to Under Review. It is deterministic, so the
+same command produces the same database and the screenshots stay reproducible.
+
+Every row it writes carries the seed name in its own row, in a new additive `seeded` column on
+inspections, detections, alerts, roads and road_segments. That is the point: a seeded priority or
+a seeded coordinate must not be able to pass as a measured one after it leaves this machine, and a
+settings row listing a seed run would vanish the moment somebody exported a CSV.
+
+Two refusals, both about not destroying real work: it will not touch a database that already holds
+rows unless `--replace` is passed, and it will not touch rows seeded by a **different** seed name
+even with `--replace` unless `--force-other-seed` is passed too. `--replace` deletes only rows
+carrying a seed name, so a real inspection in the same file survives it. The seed also uses its own
+road name, "Demo Ring Road", so it cannot collide with a road somebody typed.
+
+The History page prints the count, not a hint: "3 of the 11 inspection(s) on this page are seeded
+demo rows, not measured inspections (seed: demo-2026-12-13)", and an opened seeded record says so
+above its details.
+
+**Verified.** 488 tests pass, 1 skipped (6 new in `tests/test_demo_seed.py`: every row marked, the
+same command producing the same records, the refusal without `--replace`, `--replace` keeping a
+real record, the refusal on a different seed name and the override with the second flag, and the
+counts). Run against the working database: `roads 1, segments 2, inspections 3, alerts 1` with
+`inspections: 3 seeded of 11`, and a second run refused. The banner was read in the browser.
+
 ## A browser fix, judged before it becomes a coordinate (2026-12-13)
 
 The audit's item 13 listed the browser geolocation button as a deliberate omission. It exists

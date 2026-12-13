@@ -455,7 +455,10 @@ _UID_COLUMNS_ONLY = {
 # it too; it is deliberately left NULL, because a tolerance a person has not stated is not
 # a tolerance this project may invent.
 _EXTRA_COLUMNS = {
-    "road_segments": [("tolerance_m", "REAL")],
+    "road_segments": [("tolerance_m", "REAL"), ("seeded", "TEXT")],
+    "roads": [("seeded", "TEXT")],
+    "alerts": [("seeded", "TEXT")],
+    "detections": [("seeded", "TEXT")],
 }
 
 # Columns added after the first version of the schema. They are listed here so
@@ -471,6 +474,10 @@ _ADDED_COLUMNS = [
     ("backfilled_at", "TEXT"),
     ("bands_json", "TEXT"),
     ("gps_judged_against", "TEXT"),
+    # The name of the seed that wrote this row, or NULL for a row that came from a real
+    # inspection. It lives on the row so it travels with it through an export, a sync bundle or a
+    # copied file: a seeded number must not be able to pass as a measured one off this machine.
+    ("seeded", "TEXT"),
     ("linked_inspection_id", "INTEGER"),
     ("status", "TEXT NOT NULL DEFAULT 'open'"),
     ("resolved_at", "TEXT"),
@@ -677,6 +684,78 @@ def add_segment_points(
                 (int(segment_id), base + offset, latitude, longitude, accuracy_m, now),
             )
     return len(clean)
+
+
+SEEDED_TABLES = ("inspections", "detections", "alerts", "roads", "road_segments")
+
+
+def seeded_counts(db_path: Path | str | None = None) -> dict:
+    """How many rows in each table came from a seed, and how many there are in total.
+
+    A demo database is useful and a demo database that looks like field data is not, so every
+    page that shows a seeded row can say how many it is showing and where they came from.
+    """
+    counts: dict[str, dict] = {}
+    with connect(db_path) as connection:
+        for table in SEEDED_TABLES:
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if "seeded" not in columns:
+                continue
+            row = connection.execute(
+                f"SELECT COUNT(*) AS total, COUNT(seeded) AS seeded FROM {table}"
+            ).fetchone()
+            counts[table] = {"total": int(row["total"]), "seeded": int(row["seeded"])}
+    return counts
+
+
+def seeded_names(db_path: Path | str | None = None) -> set[str]:
+    """Every seed name present in this database, so a seed can refuse to mix with another."""
+    names: set[str] = set()
+    with connect(db_path) as connection:
+        for table in SEEDED_TABLES:
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if "seeded" not in columns:
+                continue
+            for row in connection.execute(f"SELECT DISTINCT seeded FROM {table} WHERE seeded IS NOT NULL"):
+                names.add(str(row["seeded"]))
+    return names
+
+
+def table_totals(db_path: Path | str | None = None) -> dict[str, int]:
+    """Row counts for the tables a seed would write, so it can refuse to overwrite real work."""
+    totals: dict[str, int] = {}
+    with connect(db_path) as connection:
+        for table in ("inspections", "detections", "alerts", "alert_events", "roads", "road_segments", "segment_points"):
+            try:
+                totals[table] = int(connection.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"])
+            except Exception:
+                totals[table] = 0
+    return totals
+
+
+def clear_seeded(db_path: Path | str | None = None) -> dict:
+    """Remove every row a seed wrote, and nothing else.
+
+    Only rows carrying a seed name are deleted, so a database that holds real inspections keeps
+    them even when a demo seed is replaced.
+    """
+    removed: dict[str, int] = {}
+    with connect(db_path) as connection:
+        seeded_inspections = [row["id"] for row in connection.execute(
+            "SELECT id FROM inspections WHERE seeded IS NOT NULL"
+        )]
+        if seeded_inspections:
+            marks = ",".join("?" for _ in seeded_inspections)
+            removed["detections"] = connection.execute(
+                f"DELETE FROM detections WHERE inspection_id IN ({marks})", seeded_inspections
+            ).rowcount
+            removed["inspections"] = connection.execute(
+                f"DELETE FROM inspections WHERE id IN ({marks})", seeded_inspections
+            ).rowcount
+        removed["alerts"] = connection.execute("DELETE FROM alerts WHERE seeded IS NOT NULL").rowcount
+        removed["road_segments"] = connection.execute("DELETE FROM road_segments WHERE seeded IS NOT NULL").rowcount
+        removed["roads"] = connection.execute("DELETE FROM roads WHERE seeded IS NOT NULL").rowcount
+    return removed
 
 
 def segment_lengths(db_path: Path | str | None = None) -> dict[int, float]:
