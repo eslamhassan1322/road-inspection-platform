@@ -55,7 +55,10 @@ def available() -> bool:
 def unavailable_reason() -> str:
     """Why the button is not being drawn, for the interface to print instead of a dead control."""
     if not COMPONENT_PATH.is_dir():
-        return f"The location component is not installed at {COMPONENT_PATH}, so the browser fix button is unavailable."
+        return (
+            "The browser fix button is unavailable because the location component is not installed on this "
+            "server. Typing or pasting a coordinate below works exactly as it always has."
+        )
     if _component_error:
         return f"The location component could not be loaded ({_component_error}), so the browser fix button is unavailable."
     return ""

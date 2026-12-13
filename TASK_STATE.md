@@ -28,9 +28,12 @@ component). In a real browser with a granted fix of +/-120 m: with no segment th
 fix, the accuracy and the "not judged" sentence with Use and Discard; with the 8 m segment
 selected it showed the refusal and no way to use the fix. Screenshots inspected.
 
-**Not verified in a browser:** the page with the component directory removed. The unavailable
-path is unit-tested; the browser check was attempted and the screenshot step timed out, so it is
-still to do.
+**Verified in a browser with the component removed.** The directory was moved away, the app
+started without it, and the New inspection page said "The browser fix button is unavailable
+because the location component is not installed on this server. Typing or pasting a coordinate
+below works exactly as it always has." No iframe and no dead button; a typed coordinate still
+produced "This record will carry: 30.050000, 31.060000, typed by the inspector, accuracy not
+recorded, fix time not recorded", and the paste box still read a coordinate.
 
 ## Confidence categories: a queue hint, and thresholds that are settings (2026-12-13)
 
