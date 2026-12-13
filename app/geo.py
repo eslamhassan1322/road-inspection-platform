@@ -336,3 +336,45 @@ def parse_coordinate_text(text: str | None) -> tuple[float, float] | None:
     except (TypeError, ValueError):
         return None
     return (latitude, longitude) if valid_coordinate(latitude, longitude) else None
+
+
+EARTH_RADIUS_M = 6_371_008.8
+
+
+def distance_m(latitude_a: float, longitude_a: float, latitude_b: float, longitude_b: float) -> float:
+    """Great-circle distance in metres between two coordinates.
+
+    Haversine on a spherical Earth. Over the few hundred metres this project
+    compares, the error against an ellipsoid is centimetres, which is far below the
+    accuracy of any fix being compared.
+    """
+    from math import asin, cos, radians, sin, sqrt
+
+    lat_a, lon_a, lat_b, lon_b = map(float, (latitude_a, longitude_a, latitude_b, longitude_b))
+    delta_lat = radians(lat_b - lat_a)
+    delta_lon = radians(lon_b - lon_a)
+    h = sin(delta_lat / 2) ** 2 + cos(radians(lat_a)) * cos(radians(lat_b)) * sin(delta_lon / 2) ** 2
+    return 2 * EARTH_RADIUS_M * asin(min(1.0, sqrt(h)))
+
+
+def allowed_match_distance_m(accuracy_a: float | None, accuracy_b: float | None) -> float | None:
+    """How far apart two fixes may be and still describe the same defect.
+
+    The rule is the sum of the two recorded accuracies and nothing more: two 8 m
+    fixes can be 16 m apart, two 100 m fixes can be 200 m apart, and if either
+    accuracy is unknown the answer is None - there is no evidence to justify a
+    distance, so the system must not choose one.
+
+    There is deliberately no minimum. A floor would let two precise fixes match
+    across a gap their accuracies do not justify, which is the one thing this rule
+    exists to prevent.
+    """
+    if accuracy_a is None or accuracy_b is None:
+        return None
+    try:
+        first, second = float(accuracy_a), float(accuracy_b)
+    except (TypeError, ValueError):
+        return None
+    if first <= 0 or second <= 0:
+        return None
+    return first + second

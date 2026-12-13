@@ -161,14 +161,34 @@ def render() -> None:
     if not open_defects:
         st.info("No open defects registered at this record's road.")
     else:
-        defect_labels = {row["id"]: f'{row["class_code"]} at {row["location_display"]} (first seen {row["first_seen_at"]})' for row in open_defects}
-        defect_id = st.selectbox("Open defect", list(defect_labels), format_func=lambda value: defect_labels[value], key="repair-defect")
-        repair_note = st.text_input("Repair note (optional)", key="repair-note")
-        if st.button("Confirm this defect as repaired", disabled=not reviewer):
-            target = next(row for row in open_defects if row["id"] == defect_id)
-            database.confirm_repair(target["location_key"], target["class_code"], reviewer, repair_note)
-            st.success("Repair recorded against your name.")
-            st.rerun()
+        defect_labels = {
+            row["id"]: f'{row["class_code"]} at {row["location_display"] or row["location_key"]} '
+                       f'(first seen {row["first_seen_at"]}, {row["status"]})'
+            for row in open_defects
+        }
+        defect_id = st.selectbox(
+            "Open defect", list(defect_labels), format_func=lambda value: defect_labels[value], key="repair-defect"
+        )
+        repair_note = st.text_input("What was done", key="repair-note", placeholder="crew filled it on 12 Dec")
+        repair_evidence = st.text_input(
+            "Evidence",
+            key="repair-evidence",
+            placeholder="photo of the repaired surface, or the crew report reference",
+            help="A confirmed repair needs evidence. A date passing, or the model not seeing the defect, is not one.",
+        )
+        if st.button(
+            "Confirm this defect as repaired",
+            disabled=not reviewer or not repair_note.strip() or not repair_evidence.strip(),
+        ):
+            try:
+                database.confirm_repair(defect_id, reviewer, repair_note, repair_evidence)
+            except ValueError as error:
+                st.error(str(error))
+            else:
+                st.success("Repair recorded against your name, with its evidence.")
+                st.rerun()
+        if not repair_note.strip() or not repair_evidence.strip():
+            st.caption("The button stays disabled until there is both a note and a piece of evidence.")
 
     st.markdown("##### Audit trail")
     trail = database.reviews_for(choice)

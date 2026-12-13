@@ -162,6 +162,9 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | Bundle sync | 12 unit tests: import adds, a second import adds nothing, an edited record is not overwritten, a dry run writes nothing, a foreign file is refused |
 | EXIF accuracy and fix time | A real JPEG written with a real GPS block reads back as 30.045556, 31.235556, accuracy 8.5 m, fix time 2026-12-13T01:22:33Z. A date without a time gives no fix time; a camera with no accuracy gives None |
 | Map page with filters | Driven headlessly on a seeded database: 2 positioned records, "Fixes with an accuracy 1", the four filters render, the filled/hollow caption present, 0 exceptions |
+| Defect register, matching | 18 unit tests in `tests/test_defects.py`: the anchor never moves, 11 m matches at 8 m accuracies, 44 m does not, no accuracy and no coordinate both refuse, two justified candidates are not chosen between, a manual link records the person, `UPDATE`/`DELETE` on the history are refused by SQLite, a confirmed repair needs evidence, and the legacy table migrates and is kept |
+| Defect register page | Driven headlessly on a seeded database: 19 pages, 0 exceptions, counts New 1 and Existing 1 from three inspections |
+| Confidence bands | 12 unit tests in `tests/test_confidence_band.py`: the thresholds, the CSV column, the PDF, and the "not a risk score" note |
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 
 Not tested: the video page in a browser (its summary and storage were exercised

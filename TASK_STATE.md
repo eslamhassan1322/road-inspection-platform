@@ -2,6 +2,84 @@
 
 Updated after every major stage. Newest entry first.
 
+## The defect register: is this the same pothole? (2026-12-13)
+
+The audit's item 17, with item 19 riding along. This change touches more than any
+before it, so the four rules the project owner set are quoted here and tested below.
+
+**What was wrong.** The register was one row per (location text, class). Two potholes of
+the same class on one street were one row; a record with no location added nothing; and
+"how long has this been open" was answerable while "is this the same pothole I saw in
+November" was not. When a linked later inspection stopped detecting a class, the row was
+marked resolved - which reads as "somebody fixed it", and nobody had.
+
+**What it is now.** `app/defects.py` and three additive tables:
+
+* `defect_register`: one row per defect, with a random identity, an anchor coordinate
+  from the first sighting, the current status, and the evidence behind a repair.
+* `defect_visits`: one row per time a defect was seen, with `match_kind` =
+  first-sighting, automatic or manual, the distance, and the name of the person when a
+  person made the call.
+* `defect_events`: every status change, append-only, enforced by two SQLite triggers -
+  an UPDATE or a DELETE on that table is refused by the database, not by a convention.
+
+**The four rules, and where each one lives:**
+
+1. *The proximity rule never creates or moves a coordinate.* The anchor is written at the
+   first sighting and no code path updates it; `tests/test_defects.py` checks it after
+   four sightings.
+2. *No trustworthy fix, no automatic match.* A match needs the distance to be within the
+   sum of the two recorded accuracies (`geo.allowed_match_distance_m`), with no floor and
+   no default. Without a coordinate or an accuracy the system refuses and writes down
+   why; it then proposes the near misses within 200 m and a person decides, which is
+   recorded as `manual` with their name.
+3. *Status history is append-only, and a repair needs evidence.* `confirm_repair` refuses
+   an empty evidence string and an empty note, stores both, and the trigger makes the
+   history unrewritable.
+4. *Not seen again is not repaired.* `link_inspection` now sets **Potentially Repaired**
+   and says so on screen; the dashboard and the page use the five statuses and never the
+   word "resolved" for this.
+
+**The migration.** The old `defects` table is copied into the new register once (old
+"open" seen once becomes New, seen again becomes Existing, old "resolved" becomes
+Confirmed Repaired because only a person could resolve in the old model), and then kept
+under the name `defects_legacy`. Nothing is dropped. Old rows have no coordinates, so
+they have no anchor and the page says so rather than inventing one.
+
+**Item 19.** Every detection now carries a confidence band - High 70% and above, Medium
+45 to 70%, Low below 45% - in the result table, the CSV, the PDF and the API, with the
+thresholds printed and a sentence saying it is not a risk score, not a probability and
+not a priority. What it is not is a calibrated probability, and `docs/ROADMAP.md` says
+that in those words.
+
+**Behaviour changes, deliberately, and the tests that moved:** a record with no location
+now registers its defect; `link_inspection` returns `not_seen_classes` instead of
+`resolved_classes`; `confirm_repair` takes a defect id, a note and evidence. The three
+tests that encoded the old behaviour were rewritten with the reason in their docstrings.
+
+Measured here, Linux, CPU only:
+
+* `python -m pytest tests -q` - **260 passed**, 3 warnings, about 8 s (was 230).
+* Two sightings 11 m apart with 8 m accuracies: one defect, status Existing, two visits,
+  the second marked `automatic` with its distance.
+* Two sightings 44 m apart with 8 m accuracies: two defects, and the reason recorded on
+  the new one says the nearest is 44 m away, further than the 16 m those accuracies
+  justify.
+* A sighting with no accuracy, and one with no coordinate: neither matches, each says why.
+* Two candidates both inside the justified distance: no match, reason "will not choose".
+* A manual link: the visit records the person's name, the duplicate row is merged and
+  leaves the counts, and the merge is on that row's history with the person's name.
+* `UPDATE defect_events` and `DELETE FROM defect_events` both raise from SQLite.
+* A confirmed repair with empty evidence raises; with evidence it stores the evidence.
+* A legacy-shaped database: both rows migrate with the mapped statuses, `defects_legacy`
+  still holds both, and a second `init_db` changes nothing.
+* The Defect register page driven headlessly on a seeded database: 19 pages, 0
+  exceptions, counts read New 1 and Existing 1 from three inspections.
+
+Not done: no calibrated probability per detection (the band is the detector's own
+confidence in words), and the matching rule is a distance test rather than a measurement
+of identity - both are stated in `docs/ACADEMIC.md`.
+
 ## Coordinates you can judge, and a map you can filter (2026-12-13)
 
 A coordinate with no accuracy beside it cannot be judged, and the map could not be
@@ -368,7 +446,9 @@ exists for it.
 | 2 | Bundle sync (one-way) | Tested | `app/sync.py`, `tests/test_sync.py` (12 tests): identity by `record_uid`, adds only, dry run, rejects a foreign file. Not done: two-way sync, conflict handling, reviews/alerts/surveys/roads |
 | 1 | GPS accuracy and fix time | Tested | Two additive columns, EXIF accuracy and GPS timestamp read from the photo, API fields, `fix` line on the result page, in the PDF and in the API response. `tests/test_gps_fix.py`, including a real JPEG round trip |
 | 1 | Map filters | Tested | Severity, class, district and period on `geo_points`; the map draws judged fixes filled and unjudged ones hollow; GeoJSON export follows the filter. No live browser geolocation button |
-| 1 | Uncertainty | Not Started | - |
+| 1 | Defect identity and five statuses | Tested | `app/defects.py`, three additive tables, append-only history enforced by triggers, evidence required for a repair, `tests/test_defects.py` |
+| 1 | Confidence categories | Tested | `severity.confidence_band`, shown in the table, CSV, PDF and API with the "not a risk score" sentence; `tests/test_confidence_band.py`. A calibrated probability is **not** done |
+| 1 | Uncertainty | Partly done | The band is the detector's confidence in words; per-detection calibrated uncertainty is still Not Started |
 
 ## Stage log
 

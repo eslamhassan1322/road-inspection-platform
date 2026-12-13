@@ -62,6 +62,9 @@ class DetectionOut(BaseModel):
     x2: float
     y2: float
     area_ratio: float = Field(description="box area as a fraction of the image area")
+    confidence_band: str = Field(
+        description="High, Medium or Low: how sure the detector was about this box, not a risk score"
+    )
     frame_index: int | None = None
 
 
@@ -441,7 +444,10 @@ def create_app(config: Settings | None = None) -> FastAPI:
             created_at=result["created_at"],
             severity=SeverityOut(**assessment.as_dict()),
             priority=PriorityOut(**result["priority"]),
-            detections=[DetectionOut(**item) for item in result["detections"]],
+            detections=[
+                DetectionOut(**{**item, "confidence_band": severity.confidence_band(item["confidence"])})
+                for item in result["detections"]
+            ],
             detection_count=len(result["detections"]),
             location=result["location"] or None,
             district=(district or "").strip() or None,
@@ -570,6 +576,36 @@ def create_app(config: Settings | None = None) -> FastAPI:
     ) -> list[dict]:
         """The open-defect register, oldest first."""
         return database.open_defects(limit=limit, severity=severity_level, db_path=request.app.state.db_path)
+
+    @application.get("/api/v1/defects", tags=["defects"])
+    def list_defects(
+        request: Request,
+        identity: Identity = Depends(require_scope(READ)),
+        status: str | None = Query(
+            None, description="New, Existing, Under Review, Potentially Repaired or Confirmed Repaired"
+        ),
+        class_code: str | None = Query(None),
+        limit: int = Query(100, ge=1, le=500),
+    ) -> list[dict]:
+        """The defect register: one row per defect, not per location text."""
+        rows = database.all_defects(status=status, limit=limit, db_path=request.app.state.db_path)
+        if class_code:
+            rows = [row for row in rows if row["class_code"] == class_code]
+        return rows
+
+    @application.get("/api/v1/defects/{defect_id}", tags=["defects"])
+    def get_defect(
+        defect_id: int,
+        request: Request,
+        identity: Identity = Depends(require_scope(READ)),
+    ) -> dict:
+        """One defect with every visit and its append-only status history."""
+        defect = database.get_defect(defect_id, db_path=request.app.state.db_path)
+        if defect is None:
+            raise HTTPException(status_code=404, detail=f"No defect with id {defect_id}.")
+        defect["visits"] = database.defect_visits(defect_id, db_path=request.app.state.db_path)
+        defect["history"] = database.defect_history(defect_id, db_path=request.app.state.db_path)
+        return defect
 
     @application.get("/api/v1/surveys", tags=["surveys"])
     def list_surveys(

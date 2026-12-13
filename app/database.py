@@ -178,22 +178,83 @@ CREATE TABLE IF NOT EXISTS surveys (
     created_at   TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS defects (
-    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
-    location_key             TEXT NOT NULL,
-    location_display         TEXT,
-    class_code               TEXT NOT NULL,
-    first_seen_at            TEXT NOT NULL,
-    last_seen_at             TEXT NOT NULL,
-    last_inspection_id       INTEGER REFERENCES inspections(id) ON DELETE SET NULL,
-    severity_level           TEXT NOT NULL,
-    severity_score           REAL NOT NULL,
-    priority_score           REAL,
-    status                   TEXT NOT NULL DEFAULT 'open',
-    resolved_at              TEXT,
-    resolved_by_inspection_id INTEGER,
-    UNIQUE (location_key, class_code)
+-- The defect register: one row per defect, not per (location text, class). A defect
+-- carries an anchor coordinate taken from its first sighting and never moved, its
+-- current status, and the evidence behind a confirmed repair.
+CREATE TABLE IF NOT EXISTS defect_register (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    defect_uid           TEXT NOT NULL UNIQUE,
+    class_code           TEXT NOT NULL,
+    location_key         TEXT,
+    location_display     TEXT,
+    anchor_latitude      REAL,
+    anchor_longitude     REAL,
+    anchor_accuracy_m    REAL,
+    anchor_source        TEXT,
+    anchor_inspection_id INTEGER,
+    status               TEXT NOT NULL,
+    first_seen_at        TEXT NOT NULL,
+    last_seen_at         TEXT NOT NULL,
+    last_inspection_id   INTEGER,
+    severity_level       TEXT NOT NULL,
+    severity_score       REAL NOT NULL,
+    priority_score       REAL,
+    repair_evidence      TEXT,
+    repaired_at          TEXT,
+    repaired_by          TEXT,
+    merged_into_id       INTEGER,
+    created_at           TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_defect_register_status ON defect_register(status);
+
+-- One row per time a defect was seen. match_kind says whether the system or a person
+-- decided that this inspection is the same defect.
+CREATE TABLE IF NOT EXISTS defect_visits (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    defect_id     INTEGER NOT NULL REFERENCES defect_register(id) ON DELETE CASCADE,
+    inspection_id INTEGER NOT NULL,
+    seen_at       TEXT NOT NULL,
+    match_kind    TEXT NOT NULL CHECK (match_kind IN ('first-sighting', 'automatic', 'manual')),
+    distance_m    REAL,
+    matched_by    TEXT,
+    latitude      REAL,
+    longitude     REAL,
+    accuracy_m    REAL,
+    gps_source    TEXT,
+    note          TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_defect_visits_defect ON defect_visits(defect_id);
+CREATE INDEX IF NOT EXISTS idx_defect_visits_inspection ON defect_visits(inspection_id);
+
+-- Every status change, append-only. The two triggers below make that a property of
+-- the database rather than a promise in a docstring: an update or a delete on this
+-- table is refused by SQLite itself.
+CREATE TABLE IF NOT EXISTS defect_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    defect_id   INTEGER NOT NULL,
+    from_status TEXT,
+    to_status   TEXT NOT NULL,
+    changed_at  TEXT NOT NULL,
+    changed_by  TEXT NOT NULL,
+    note        TEXT,
+    evidence    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_defect_events_defect ON defect_events(defect_id);
+
+CREATE TRIGGER IF NOT EXISTS defect_events_append_only_update
+BEFORE UPDATE ON defect_events
+BEGIN
+    SELECT RAISE(ABORT, 'defect_events is append-only: a status change is never rewritten');
+END;
+
+CREATE TRIGGER IF NOT EXISTS defect_events_append_only_delete
+BEFORE DELETE ON defect_events
+BEGIN
+    SELECT RAISE(ABORT, 'defect_events is append-only: a status change is never deleted');
+END;
 
 CREATE TABLE IF NOT EXISTS detections (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -321,6 +382,69 @@ def init_db(db_path: Path | str | None = None) -> None:
         for row in connection.execute("SELECT id FROM inspections WHERE record_uid IS NULL OR record_uid = ''").fetchall():
             connection.execute("UPDATE inspections SET record_uid = ? WHERE id = ?", (uuid.uuid4().hex, row["id"]))
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_uid ON inspections(record_uid)")
+
+        # The location-keyed register is superseded. Its rows are copied into the new
+        # register once, mapped to the new statuses, and the old table is kept under a
+        # legacy name: nothing is dropped, and the history stays readable.
+        tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "defects" in tables:
+            _migrate_legacy_defects(connection)
+
+
+def _migrate_legacy_defects(connection) -> int:
+    """Copy the old location-keyed register into the defect register, once.
+
+    Mapping, chosen so no row silently changes meaning: an old "open" row seen once
+    becomes New and one seen again becomes Existing; an old "resolved" row becomes
+    Confirmed Repaired, because in the old model only a person could resolve it. The
+    old rows carry no coordinates, so the new rows start with no anchor and the
+    register says so rather than inventing one.
+    """
+    rows = connection.execute("SELECT * FROM defects").fetchall()
+    for row in rows:
+        status = (
+            "Confirmed Repaired"
+            if row["status"] == "resolved"
+            else ("New" if row["first_seen_at"] == row["last_seen_at"] else "Existing")
+        )
+        defect_uid = uuid.uuid5(uuid.NAMESPACE_URL, f"legacy:{row['location_key']}:{row['class_code']}").hex
+        cursor = connection.execute(
+            """
+            INSERT OR IGNORE INTO defect_register (
+                defect_uid, class_code, location_key, location_display,
+                anchor_latitude, anchor_longitude, anchor_accuracy_m, anchor_source, anchor_inspection_id,
+                status, first_seen_at, last_seen_at, last_inspection_id,
+                severity_level, severity_score, priority_score, created_at
+            ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                defect_uid,
+                row["class_code"],
+                row["location_key"],
+                row["location_display"],
+                status,
+                row["first_seen_at"],
+                row["last_seen_at"],
+                row["last_inspection_id"],
+                row["severity_level"],
+                row["severity_score"],
+                row["priority_score"],
+                _now(),
+            ),
+        )
+        if cursor.rowcount:
+            connection.execute(
+                "INSERT INTO defect_events (defect_id, from_status, to_status, changed_at, changed_by, note) "
+                "VALUES (?, NULL, ?, ?, 'migration', ?)",
+                (
+                    int(cursor.lastrowid),
+                    status,
+                    _now(),
+                    f"migrated from the location-keyed register (was {row['status']!r}); no coordinate was recorded",
+                ),
+            )
+    connection.execute("ALTER TABLE defects RENAME TO defects_legacy")
+    return len(rows)
 
 
 def save_inspection(
@@ -668,15 +792,20 @@ def link_inspection(
     earlier_id: int,
     db_path: Path | str | None = None,
 ) -> dict:
-    """Link a new inspection to an earlier one at the same place, and resolve.
+    """Link a new inspection to an earlier one, and say what was not seen again.
 
-    The resolution rule, decided once and applied here so the interface cannot
-    invent a different one: **a defect is resolved when a later inspection that
-    is linked to the earlier record finds no detection of the same class
-    anywhere in its frame.** Linking is deliberate - the app never guesses that
-    two visits are the same road - and a class that is still present stays open,
-    with its last-seen time moved forward.
+    The rule, decided once and applied here so the interface cannot invent a
+    different one: a defect recorded at the earlier inspection that this newer,
+    linked inspection does not find becomes **Potentially Repaired**. It is not
+    resolved and it is not repaired - losing sight of a defect is not evidence that
+    somebody fixed it, and only a person with evidence can confirm a repair.
+
+    Linking is deliberate: the application never guesses that two visits are the
+    same road. A class that is still detected keeps its defect open, with a newer
+    last-seen date.
     """
+    from app import defects as register
+
     with connect(db_path) as connection:
         newer = connection.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
         earlier = connection.execute("SELECT * FROM inspections WHERE id = ?", (earlier_id,)).fetchone()
@@ -694,136 +823,150 @@ def link_inspection(
             "UPDATE inspections SET linked_inspection_id = ? WHERE id = ?", (earlier_id, inspection_id)
         )
 
-        resolved = []
-        still_present = []
-        open_rows = connection.execute(
-            "SELECT * FROM defects WHERE location_key = ? AND status = 'open'",
-            (earlier["location_key"],),
+        not_seen: list[str] = []
+        still_present: list[str] = []
+        potentially_repaired: list[int] = []
+
+        recorded = connection.execute(
+            """
+            SELECT DISTINCT d.* FROM defect_register d
+              JOIN defect_visits v ON v.defect_id = d.id
+             WHERE v.inspection_id = ? AND d.merged_into_id IS NULL
+            """,
+            (earlier_id,),
         ).fetchall()
-        for defect in open_rows:
+
+        for defect in recorded:
             if defect["class_code"] in new_classes:
                 still_present.append(defect["class_code"])
                 connection.execute(
-                    "UPDATE defects SET last_seen_at = ?, last_inspection_id = ? WHERE id = ?",
+                    "UPDATE defect_register SET last_seen_at = ?, last_inspection_id = ? WHERE id = ?",
                     (newer["created_at"], inspection_id, defect["id"]),
                 )
-            else:
-                resolved.append(defect["class_code"])
+                continue
+            not_seen.append(defect["class_code"])
+            if defect["status"] in register.OPEN_STATUSES:
+                register.append_event(
+                    connection,
+                    defect["id"],
+                    defect["status"],
+                    "Potentially Repaired",
+                    "system",
+                    note=f"not found in linked inspection {inspection_id}; nobody has confirmed a repair",
+                )
                 connection.execute(
-                    "UPDATE defects SET status = 'resolved', resolved_at = ?, resolved_by_inspection_id = ? WHERE id = ?",
-                    (newer["created_at"], inspection_id, defect["id"]),
+                    "UPDATE defect_register SET status = 'Potentially Repaired' WHERE id = ?", (defect["id"],)
                 )
+                potentially_repaired.append(int(defect["id"]))
 
-        if not open_rows:
-            # Nothing was on the register for this location, so fall back to the
-            # classes the earlier record itself detected.
+        if not recorded:
             earlier_classes = {
                 row["class_code"]
                 for row in connection.execute(
                     "SELECT DISTINCT class_code FROM detections WHERE inspection_id = ?", (earlier_id,)
                 )
             }
-            resolved = sorted(earlier_classes - new_classes)
+            not_seen = sorted(earlier_classes - new_classes)
             still_present = sorted(earlier_classes & new_classes)
 
         connection.execute(
             "UPDATE inspections SET status = ? WHERE id = ?",
-            ("resolved" if resolved and not still_present else "open", earlier_id),
+            ("resolved" if not_seen and not still_present else "open", earlier_id),
         )
 
     return {
         "linked_inspection_id": earlier_id,
-        "resolved_classes": resolved,
+        "not_seen_classes": not_seen,
         "still_present_classes": still_present,
-        "earlier_status": "resolved" if resolved and not still_present else "open",
+        "potentially_repaired_defect_ids": potentially_repaired,
+        "earlier_status": "resolved" if not_seen and not still_present else "open",
     }
 
 
 def update_defect_register(inspection_id: int, db_path: Path | str | None = None) -> None:
-    """Add or refresh the defects this inspection found, at its location.
+    """Record this inspection's defects in the register.
 
-    The register is what makes "how long has this been open" answerable. One row
-    per (location, class): when a class is seen again it is refreshed, and it
-    stays open until a linked later inspection stops finding it.
+    Thin wrapper over ``app.defects.register_inspection`` so the call site in
+    ``save_inspection`` stays the same and no code path can store an inspection
+    without updating the register.
     """
-    with connect(db_path) as connection:
-        inspection = connection.execute("SELECT * FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
-        if inspection is None or not inspection["location_key"]:
-            return
+    from app import defects
 
-        classes = connection.execute(
-            "SELECT DISTINCT class_code FROM detections WHERE inspection_id = ?", (inspection_id,)
-        ).fetchall()
-        for row in classes:
-            connection.execute(
-                """
-                INSERT INTO defects (
-                    location_key, location_display, class_code, first_seen_at, last_seen_at,
-                    last_inspection_id, severity_level, severity_score, priority_score, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
-                ON CONFLICT(location_key, class_code) DO UPDATE SET
-                    last_seen_at = excluded.last_seen_at,
-                    last_inspection_id = excluded.last_inspection_id,
-                    severity_level = excluded.severity_level,
-                    severity_score = excluded.severity_score,
-                    priority_score = excluded.priority_score,
-                    location_display = excluded.location_display,
-                    status = 'open',
-                    resolved_at = NULL,
-                    resolved_by_inspection_id = NULL
-                """,
-                (
-                    inspection["location_key"],
-                    inspection["location"],
-                    row["class_code"],
-                    inspection["created_at"],
-                    inspection["created_at"],
-                    inspection_id,
-                    inspection["severity_level"],
-                    inspection["severity_score"],
-                    inspection["priority_score"],
-                ),
-            )
+    defects.register_inspection(inspection_id, db_path=db_path)
 
 
 def open_defects(limit: int = 50, severity: str | None = None, db_path: Path | str | None = None) -> list[dict]:
-    """Open defects, oldest first, with the days each has been open.
+    """Open defects (New, Existing, Under Review), oldest first, with their age."""
+    from app import defects
 
-    Age is computed in SQL from the stored timestamps, so it is always the real
-    elapsed time and never a number typed into a template.
-    """
-    clause = "WHERE status = 'open'"
-    params: list = []
-    if severity:
-        clause += " AND severity_level = ?"
-        params.append(severity)
-    params.append(limit)
-    with connect(db_path) as connection:
-        rows = connection.execute(
-            f"""
-            SELECT *,
-                   CAST(julianday('now') - julianday(first_seen_at) AS INTEGER) AS days_open
-            FROM defects
-            {clause}
-            ORDER BY days_open DESC, priority_score DESC
-            LIMIT ?
-            """,
-            params,
-        ).fetchall()
-    return [dict(row) for row in rows]
+    return defects.open_defects(limit=limit, severity=severity, db_path=db_path)
 
 
 def defect_counts(db_path: Path | str | None = None) -> dict:
-    """How many defects are open and resolved, for the dashboard."""
-    with connect(db_path) as connection:
-        row = connection.execute(
-            """
-            SELECT SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
-                   SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved_count
-            FROM defects
-            """
-        ).fetchone()
-    return {"open": row["open_count"] or 0, "resolved": row["resolved_count"] or 0}
+    """How many defects sit in each status, for the dashboard."""
+    from app import defects
+
+    return defects.defect_counts(db_path=db_path)
+
+
+def get_defect(defect_id: int, db_path: Path | str | None = None) -> dict | None:
+    from app import defects
+
+    return defects.get_defect(defect_id, db_path=db_path)
+
+
+def defect_history(defect_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """Every status change for one defect, oldest first. Append-only."""
+    from app import defects
+
+    return defects.history_for(defect_id, db_path=db_path)
+
+
+def defect_visits(defect_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """Every inspection that recorded this defect, with how it was matched."""
+    from app import defects
+
+    return defects.visits_for(defect_id, db_path=db_path)
+
+
+def defect_proposals(inspection_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """Near misses a person should look at before accepting this inspection's defects."""
+    from app import defects
+
+    return defects.proposals_for_inspection(inspection_id, db_path=db_path)
+
+
+def link_defect(
+    defect_id: int,
+    inspection_id: int,
+    matched_by: str,
+    note: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict:
+    """Attach an inspection to an existing defect because a person said they match."""
+    from app import defects
+
+    return defects.link_manually(defect_id, inspection_id, matched_by, note=note, db_path=db_path)
+
+
+def set_defect_status(
+    defect_id: int,
+    status: str,
+    changed_by: str,
+    note: str | None = None,
+    evidence: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict:
+    """Move a defect to another status, appending the change to its history."""
+    from app import defects
+
+    return defects.set_status(defect_id, status, changed_by, note=note, evidence=evidence, db_path=db_path)
+
+
+def all_defects(status: str | None = None, limit: int = 200, db_path: Path | str | None = None) -> list[dict]:
+    from app import defects
+
+    return defects.all_defects(status=status, limit=limit, db_path=db_path)
 
 
 # ---------------------------------------------------------------------------
@@ -1525,37 +1668,35 @@ def detection_reviews_for(inspection_id: int, db_path: Path | str | None = None)
 
 
 def confirm_repair(
-    location_key: str,
-    class_code: str,
+    defect_id: int,
     reviewer: str,
-    note: str | None = None,
+    note: str,
+    evidence: str,
     db_path: Path | str | None = None,
 ) -> int:
-    """A person states that a defect has actually been repaired.
+    """A person states that a defect has actually been repaired, with evidence.
 
-    This is the only path that turns a defect into "repaired". The model not detecting
-    a class is not evidence of a repair, and the trends page says so; this function
-    records a human's claim, with their name and the time, and the register row keeps
-    who confirmed it.
+    This is the only path that turns a defect into Confirmed Repaired, and it needs
+    more than a click: the note says what was done and the evidence says how it was
+    verified. The model not detecting a class is not evidence of a repair. The status
+    change is appended to the defect's own history and the action is also written to
+    the review audit trail, so both records agree.
     """
+    from app import defects as register
+
+    if not (evidence or "").strip():
+        raise ValueError("A confirmed repair needs evidence: what was seen, a crew report, or a photo of the repair.")
+    if not (note or "").strip():
+        raise ValueError("A confirmed repair needs a note saying what was done.")
+    if not (reviewer or "").strip():
+        raise ValueError("A confirmed repair needs the name of the person confirming it.")
+
+    change = register.confirm_repair(defect_id, reviewer, note, evidence, db_path=db_path)
     with connect(db_path) as connection:
-        row = connection.execute(
-            "SELECT * FROM defects WHERE location_key = ? AND class_code = ?",
-            (location_key, class_code),
-        ).fetchone()
-        if row is None:
-            raise ValueError("No registered defect matches that road and class.")
-        before = dict(row)
-        connection.execute(
-            """
-            UPDATE defects SET status = 'repaired', resolved_at = ?, resolved_by_inspection_id = NULL
-            WHERE id = ?
-            """,
-            (_now(), int(row["id"])),
-        )
-        after = {"status": "repaired", "reviewer": reviewer, "note": note}
-        return _append_review(connection, None, None, "confirm_repair", reviewer, before, after,
-                              note or f"{class_code} at {location_key}")
+        row = connection.execute("SELECT * FROM defect_register WHERE id = ?", (defect_id,)).fetchone()
+        before = dict(row) if row else {}
+        after = {"status": change["to_status"], "reviewer": reviewer, "note": note, "evidence": evidence}
+        return _append_review(connection, None, None, "confirm_repair", reviewer, before, after, note)
 
 
 def verified_training_rows(db_path: Path | str | None = None) -> list[dict]:

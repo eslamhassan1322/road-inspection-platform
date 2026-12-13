@@ -64,10 +64,27 @@ def test_only_confirmed_detections_reach_a_training_export():
     assert rows[0]["reviewer"] == "Eslam"
 
 
-def test_a_repair_needs_a_person_and_is_recorded():
+def test_a_repair_needs_a_person_and_evidence():
+    """A confirmed repair now needs a defect id and a piece of evidence.
+
+    The old call identified the defect by its location text and class, which cannot
+    tell two potholes on one street apart, and it accepted a bare note. Both changed
+    with the defect register: the defect is named by its own id, and the claim has to
+    say how it was verified.
+    """
     db, inspection_id, detections = _db_with_record()
-    key = database.normalise_location("Ring Road")
-    database.confirm_repair(key, "D40", "Eslam", "crew filled it on 12 Dec", db_path=db)
+    defect = next(row for row in database.open_defects(limit=50, db_path=db) if row["class_code"] == "D40")
+
+    with pytest.raises(ValueError):
+        database.confirm_repair(defect["id"], "Eslam", "crew filled it on 12 Dec", "", db_path=db)
+
+    database.confirm_repair(
+        defect["id"],
+        "Eslam",
+        "crew filled it on 12 Dec",
+        "photo of the repaired surface, taken 12 Dec",
+        db_path=db,
+    )
 
     # The defect leaves the open register...
     assert [row for row in database.open_defects(limit=50, db_path=db) if row["class_code"] == "D40"] == []
@@ -81,6 +98,11 @@ def test_a_repair_needs_a_person_and_is_recorded():
     assert row is not None
     assert row["reviewer"] == "Eslam"
     assert "crew filled it" in (row["note"] or "")
+
+    # The defect's own history carries the change and the evidence, append-only.
+    history = database.defect_history(defect["id"], db_path=db)
+    assert [event["to_status"] for event in history][-1] == "Confirmed Repaired"
+    assert "photo of the repaired surface" in (history[-1]["evidence"] or "")
 
 
 def test_rejecting_a_detection_requires_a_real_detection():

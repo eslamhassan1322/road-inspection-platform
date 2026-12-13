@@ -142,3 +142,9 @@ def render(current_conf: float, sweep_path: Path | None = None) -> None:
         "defects that were found. For road maintenance, recall usually matters more than precision, because a missed "
         "pothole costs more than an extra one on a repair list."
     )
+    st.caption(
+        "Each detection also carries a confidence band - High at 70% and above, Medium from 45% to 70%, Low below "
+        "45% - so a single result says how sure the detector was about that box. The bands are this project's own "
+        "reading of the curve above, and they are not a risk score: severity and priority are separate, documented "
+        "rules in app/severity.py."
+    )

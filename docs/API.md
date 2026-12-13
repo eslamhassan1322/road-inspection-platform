@@ -103,7 +103,8 @@ Form fields: `file` (required), `conf`, `iou`, `location`, `road_type`
 
 The response is the stored record's essentials: the inspection id, its report
 reference, the severity with its reasons, the priority with the road-type
-multiplier, every detection with its box, and `created_by`.
+multiplier, every detection with its box and its `confidence_band` (High, Medium or
+Low - how sure the detector was about that box, not a risk score), and `created_by`.
 
 `201` on success, with `Location: /api/v1/inspections/{id}`. `415` for a file that
 is not an accepted image, `413` when it is over the size cap, `422` for a bad

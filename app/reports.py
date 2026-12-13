@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 
 from app import geo
 from app.inference import class_description
+from app.severity import confidence_band
 
 CSV_HEADER = [
     "inspection_id",
@@ -35,6 +36,7 @@ CSV_HEADER = [
     "class_code",
     "class_name",
     "confidence",
+    "confidence_band",
     "x1",
     "y1",
     "x2",
@@ -67,7 +69,7 @@ def build_csv(inspections: list[dict]) -> bytes:
         ]
         detections = inspection.get("detections", [])
         if not detections:
-            writer.writerow(base + ["", "", "", "", "", "", "", ""])
+            writer.writerow(base + ["", "", "", "", "", "", "", "", ""])
             continue
         for detection in detections:
             writer.writerow(
@@ -76,6 +78,7 @@ def build_csv(inspections: list[dict]) -> bytes:
                     detection.get("class_code", ""),
                     class_description(detection.get("class_code", "")),
                     round(float(detection.get("confidence", 0.0)), 4),
+                    confidence_band(detection.get("confidence")),
                     round(float(detection.get("x1", 0.0)), 1),
                     round(float(detection.get("y1", 0.0)), 1),
                     round(float(detection.get("x2", 0.0)), 1),
@@ -208,7 +211,7 @@ def build_pdf(inspection: dict, annotated_image_bytes: bytes | None = None) -> b
     story.append(Paragraph(f"Detections ({len(detections)})", styles["Heading3"]))
 
     if detections:
-        table_data = [["#", "Class", "Description", "Confidence", "Box (x1, y1, x2, y2)", "Area of frame"]]
+        table_data = [["#", "Class", "Description", "Confidence", "Band", "Box (x1, y1, x2, y2)", "Area of frame"]]
         for index, detection in enumerate(detections, start=1):
             table_data.append(
                 [
@@ -216,12 +219,13 @@ def build_pdf(inspection: dict, annotated_image_bytes: bytes | None = None) -> b
                     detection.get("class_code", ""),
                     class_description(detection.get("class_code", "")),
                     f"{float(detection.get('confidence', 0)) * 100:.1f}%",
+                    confidence_band(detection.get("confidence")),
                     f"{float(detection.get('x1', 0)):.0f}, {float(detection.get('y1', 0)):.0f}, "
                     f"{float(detection.get('x2', 0)):.0f}, {float(detection.get('y2', 0)):.0f}",
                     f"{float(detection.get('area_ratio', 0)) * 100:.2f}%",
                 ]
             )
-        detection_table = Table(table_data, colWidths=[9 * mm, 18 * mm, 42 * mm, 22 * mm, 50 * mm, 22 * mm])
+        detection_table = Table(table_data, colWidths=[8 * mm, 16 * mm, 38 * mm, 20 * mm, 15 * mm, 45 * mm, 20 * mm])
         detection_table.setStyle(
             TableStyle(
                 [
@@ -230,7 +234,7 @@ def build_pdf(inspection: dict, annotated_image_bytes: bytes | None = None) -> b
                     ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cccccc")),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("ALIGN", (3, 1), (3, -1), "RIGHT"),
-                    ("ALIGN", (5, 1), (5, -1), "RIGHT"),
+                    ("ALIGN", (6, 1), (6, -1), "RIGHT"),
                 ]
             )
         )

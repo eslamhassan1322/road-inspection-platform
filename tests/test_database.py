@@ -126,21 +126,40 @@ def test_register_records_open_defects_and_counts_them(db_path):
     assert database.defect_counts(db_path=db_path)["open"] == 2
 
 
-def test_inspection_without_a_location_adds_nothing_to_the_register(db_path):
+def test_an_inspection_without_a_location_still_registers_its_defect(db_path):
+    """A defect's identity is not the location text.
+
+    Before the defect register existed, a record with no location added nothing, and
+    two potholes of one class on one street were merged into a single row. A defect now
+    has its own identity, so this record registers what it found and carries no anchor
+    coordinate, because there is no coordinate to anchor it to.
+    """
     database.save_inspection(make_record(location=""), [make_detection()], db_path=db_path)
-    assert database.open_defects(db_path=db_path) == []
+    rows = database.open_defects(db_path=db_path)
+    assert len(rows) == 1
+    assert rows[0]["anchor_latitude"] is None
+    assert rows[0]["anchor_longitude"] is None
+    assert rows[0]["status"] == "New"
 
 
-def test_linking_resolves_a_class_the_new_inspection_no_longer_finds(db_path):
+def test_linking_marks_a_class_not_seen_again_as_potentially_repaired(db_path):
+    """Losing sight of a defect is not a repair, and the register now says so.
+
+    The earlier behaviour marked the class "resolved" the moment a linked inspection
+    did not detect it. A defect that is simply not seen again is now Potentially
+    Repaired: only a person with evidence can confirm a repair.
+    """
     earlier = database.save_inspection(
         make_record(), [make_detection(class_code="D40"), make_detection(class_code="D00")], db_path=db_path
     )
     later = database.save_inspection(make_record(), [make_detection(class_code="D00")], db_path=db_path)
     outcome = database.link_inspection(later, earlier, db_path=db_path)
-    assert outcome["resolved_classes"] == ["D40"]
+    assert outcome["not_seen_classes"] == ["D40"]
     assert outcome["still_present_classes"] == ["D00"]
     assert {row["class_code"] for row in database.open_defects(db_path=db_path)} == {"D00"}
-    assert database.defect_counts(db_path=db_path)["resolved"] == 1
+    counts = database.defect_counts(db_path=db_path)
+    assert counts["Potentially Repaired"] == 1
+    assert counts["Confirmed Repaired"] == 0, "nothing was repaired; it was merely not seen again"
     assert database.get_inspection(later, db_path=db_path)["linked_inspection_id"] == earlier
 
 

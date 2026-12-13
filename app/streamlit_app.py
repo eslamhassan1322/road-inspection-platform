@@ -52,6 +52,7 @@ from app import (  # noqa: E402
     quality,
     alerts_page,
     backup_page,
+    defects_page,
     rci_page,
     review_page,
     roads_page,
@@ -170,7 +171,9 @@ def detections_to_dataframe(detections: list[dict]) -> pd.DataFrame:
     report.
     """
     if not detections:
-        return pd.DataFrame(columns=["#", "Class", "Description", "Confidence", "Box (x1, y1, x2, y2)", "Area of frame"])
+        return pd.DataFrame(
+            columns=["#", "Class", "Description", "Confidence", "Confidence band", "Box (x1, y1, x2, y2)", "Area of frame"]
+        )
     rows = []
     for index, item in enumerate(detections, start=1):
         rows.append(
@@ -179,6 +182,7 @@ def detections_to_dataframe(detections: list[dict]) -> pd.DataFrame:
                 "Class": item["class_code"],
                 "Description": class_description(item["class_code"]),
                 "Confidence": f"{float(item['confidence']) * 100:.1f}%",
+                "Confidence band": severity.confidence_band(item["confidence"]),
                 "Box (x1, y1, x2, y2)": (
                     f"{float(item['x1']):.0f}, {float(item['y1']):.0f}, "
                     f"{float(item['x2']):.0f}, {float(item['y2']):.0f}"
@@ -435,6 +439,14 @@ def render_result(result: dict) -> None:
             )
         )
 
+    if not table.empty:
+        muted(
+            severity.CONFIDENCE_NOTE
+            + " Bands: "
+            + ", ".join(f"{name} {label}" for _threshold, name, label in severity.CONFIDENCE_BANDS)
+            + "."
+        )
+
     st.markdown("#### " + tr("Download"))
     record = result_record(result)
     columns = st.columns(3)
@@ -546,18 +558,19 @@ def before_after_section(result: dict) -> None:
 
     outcome = st.session_state.get(f'link-outcome-{result["inspection_id"]}')
     if outcome:
-        if outcome["resolved_classes"]:
-            st.success(
-                "Resolved: " + ", ".join(outcome["resolved_classes"])
-                + ". Not detected anywhere in this frame. Rule: a defect is resolved when a linked later "
-                "inspection finds no detection of that class."
+        if outcome["not_seen_classes"]:
+            st.warning(
+                "Not seen again: " + ", ".join(outcome["not_seen_classes"])
+                + ". These are now **potentially repaired**, not repaired. Rule: a defect that a linked later "
+                "inspection does not detect has been lost sight of, which is not the same as somebody fixing it. "
+                "Confirm the repair on the Defect register page, with evidence, once you have it."
             )
         if outcome["still_present_classes"]:
             st.warning(
                 "Still present: " + ", ".join(outcome["still_present_classes"])
                 + ". Detected again in this inspection, so the defect stays open with a newer last-seen date."
             )
-        if not outcome["resolved_classes"] and not outcome["still_present_classes"]:
+        if not outcome["not_seen_classes"] and not outcome["still_present_classes"]:
             st.info("Neither inspection detected any damage, so there was nothing to resolve.")
 
     left, right = st.columns(2)
@@ -696,9 +709,11 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
     st.markdown("#### " + tr("Open defects, oldest first"))
     counts = database.defect_counts()
     muted(
-        f"{counts['open']} open, {counts['resolved']} resolved. A defect stays on the register until a later "
-        "inspection at the same location, linked to the earlier record, stops detecting it. Age is counted from "
-        "the first inspection that found it, so this is the number that shows what has been waiting longest."
+        f"{counts['New']} new, {counts['Existing']} seen again, {counts['Under Review']} under review, "
+        f"{counts['Potentially Repaired']} potentially repaired, {counts['Confirmed Repaired']} confirmed repaired. "
+        "A defect is only repaired when a person confirms it with evidence: a later inspection that stops finding "
+        "it makes it potentially repaired, not fixed. Age is counted from the first inspection that found it, so "
+        "this is the number that shows what has been waiting longest."
     )
     open_rows = database.open_defects(limit=20)
     if open_rows:
@@ -1895,6 +1910,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         pages.insert(len(pages) - 1, "Threshold trade-off")
         pages.insert(len(pages) - 1, "Model card")
         pages.insert(len(pages) - 1, "Backup and sync")
+        pages.insert(7, "Defect register")
         page = st.radio(
             "Navigate",
             pages,
@@ -1982,6 +1998,8 @@ def main() -> None:
         page_model_card()
     elif page == "Backup and sync":
         backup_page.render()
+    elif page == "Defect register":
+        defects_page.render()
     else:
         page_about(detector, status)
 

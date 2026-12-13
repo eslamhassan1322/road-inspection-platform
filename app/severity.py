@@ -113,6 +113,46 @@ ROAD_TYPES = {
 }
 DEFAULT_ROAD_TYPE = "local"
 
+# How sure the detector was about one box, in words. The thresholds are this
+# project's own, chosen against the measured precision-recall curve in eval/results/
+# and printed on the page that shows them. They describe the detector's confidence in
+# a box and nothing else: a band is not a risk score, not a probability that the
+# damage is real, and not a priority.
+CONFIDENCE_BANDS = (
+    (0.70, "High", "70% and above"),
+    (0.45, "Medium", "45% to 70%"),
+    (0.00, "Low", "below 45%"),
+)
+CONFIDENCE_NOTE = (
+    "A confidence band says how sure the detector was about this box. It is not a risk score, "
+    "not a probability that the damage exists, and not a priority: severity and priority are "
+    "computed separately in app/severity.py."
+)
+
+
+def confidence_band(confidence: float | None) -> str:
+    """High, Medium or Low for one detection's confidence."""
+    if confidence is None:
+        return "Low"
+    try:
+        value = float(confidence)
+    except (TypeError, ValueError):
+        return "Low"
+    for threshold, name, _label in CONFIDENCE_BANDS:
+        if value >= threshold:
+            return name
+    return "Low"
+
+
+def confidence_band_label(confidence: float | None) -> str:
+    """The band with its range, for a table cell."""
+    band = confidence_band(confidence)
+    for _threshold, name, label in CONFIDENCE_BANDS:
+        if name == band:
+            return f"{band} ({label})"
+    return band
+
+
 
 def road_type_label(road_type: str) -> str:
     """Readable name for a road type, tolerant of a missing or odd value."""

@@ -28,7 +28,7 @@ log line or a coordinate. Where something was not measured, the documents say
 | `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
 | `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
 | `api/` | The REST API: FastAPI over the same inference, severity, storage and report code the web app uses. Key-based access, a `/docs` page, and tests. See [docs/API.md](docs/API.md). |
-| `app/` | The Streamlit application: 16 pages - dashboard, map and location, road condition index, road trends, roads and segments, review, labelling the Egyptian set, survey mode, new inspection, camera snapshot, optional video, history, reports, threshold trade-off, model card, about - plus a live camera page that is hidden because it does not render in this Streamlit version. |
+| `app/` | The Streamlit application: 19 pages - dashboard, map and location, road condition index, road trends, roads and segments, defect register, review, risk alerts, labelling the Egyptian set, survey mode, new inspection, camera snapshot, optional video, history, reports, threshold trade-off, model card, backup and sync, about - plus a live camera page that is hidden because it does not render in this Streamlit version. |
 | `desktop/` | A separate offline desktop application for Windows: opens the webcam (or a video, or a folder of photos), draws the boxes in a local window, and writes the same records to the same database. See [desktop/README.md](desktop/README.md). |
 | `configs/` | `kaggle.yaml` (real training) and `smoke.yaml` (one-epoch wiring check). |
 | `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
@@ -237,11 +237,27 @@ clip kept only the most confident box of each class, which merged two potholes o
 the same class into one. A detection that appears in a single frame is reported
 separately and is not counted as a defect.
 
+**A defect is a thing, not a row of text.** The register gives every defect its own
+identity, the coordinate of its first sighting (an anchor that never moves), every
+inspection that recorded it, and a status history that is appended and never
+rewritten - the database itself refuses an edit to it. Two sightings are the same
+defect only when the distance between them is within the sum of their recorded
+accuracies; when the evidence is thinner than that, the system proposes and a person
+decides, and the visit records which of the two it was. A defect that stops being seen
+is **Potentially Repaired**, never repaired: a confirmed repair needs a person and a
+piece of evidence.
+
 **A coordinate is only as good as the accuracy beside it.** When the camera or device
 recorded a horizontal accuracy, or the time the fix was taken, both are stored with the
 record. When it did not, they are stored as absent and the map draws that record as a
 hollow marker instead of a filled one, so a weak fix never looks like a strong one.
 Nothing is filled in: no accuracy is estimated and no coordinate is invented.
+
+**A confidence band is not a risk score.** Every detection carries High, Medium or Low
+for how sure the detector was about that box, in the result table, the CSV, the PDF and
+the API. The bands are this project's own thresholds on a measured precision-recall
+curve, and every place they appear says what they are not: not a risk score, not a
+probability that the damage exists, not a priority.
 
 **A photo's quality verdict is stored with its record.** Blur, brightness, glare and
 resolution are measured before inference. The warning used to live only on screen

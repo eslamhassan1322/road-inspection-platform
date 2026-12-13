@@ -250,10 +250,10 @@ this project's own words, not a surveying standard.
 
 ## 13. Web Application Implementation
 
-Eighteen pages are in the navigation: Dashboard, Map and location, Road condition
-index, Road trends, Roads and segments, Review, Risk alerts, Labelling (Egyptian set),
-Survey mode, New inspection, Camera snapshot, Video (optional), History, Reports,
-Threshold trade-off, Model card, Backup and sync, and About. An eighteenth page, Live camera, is written but hidden behind a flag because its
+Nineteen pages are in the navigation: Dashboard, Map and location, Road condition
+index, Road trends, Roads and segments, Defect register, Review, Risk alerts, Labelling
+(Egyptian set), Survey mode, New inspection, Camera snapshot, Video (optional), History,
+Reports, Threshold trade-off, Model card, Backup and sync, and About. An eighteenth page, Live camera, is written but hidden behind a flag because its
 component does not render in this Streamlit version; that is recorded in the testing
 report rather than presented as a working feature.
 
@@ -400,6 +400,54 @@ Alerts are also not created automatically. `alert_candidates()` computes the
 high-severity records at a place with no open alert, and a person presses the button
 that raises one. A register that fills itself with machine-written obligations is a
 register nobody trusts.
+
+## 13g. The defect register: is this the same pothole?
+
+The first version of the register kept one row per (location text, class). It answered
+"how long has something been open at this place", but it merged two potholes of the
+same class on one street into a single row and it could not say whether a later
+sighting was the same defect. The register now keeps one row per defect.
+
+**Identity.** A defect has a random identifier, an anchor coordinate taken from its
+first sighting, and a list of visits. The anchor is written once and never moved: a
+later sighting adds evidence, it does not rewrite where the defect is.
+
+**Matching, and its limit.** A new sighting joins an existing defect of the same class
+only when the distance between them is within the sum of the two recorded accuracies -
+two 8 m fixes can be 16 m apart, two 100 m fixes 200 m apart. There is deliberately no
+minimum distance and no default accuracy: if either accuracy is unknown, no distance is
+justified and nothing matches automatically. Two candidates inside the justified
+distance are never chosen between; the system refuses and says why.
+
+**A person's decision.** When the evidence is thin the system proposes the near misses
+- same class, within 200 m - and a person links them. That visit is stored with
+``match_kind = manual`` and the person's name, so the register can always distinguish
+what it decided from what somebody decided. A duplicate row created by that inspection
+is marked as merged into the surviving defect and drops out of the counts; it is not
+deleted.
+
+**Statuses and their history.** New, Existing, Under Review, Potentially Repaired,
+Confirmed Repaired. Every change is appended to a table that the database refuses to
+update or delete (two triggers, not a convention). A defect that a linked later
+inspection does not find becomes Potentially Repaired, because losing sight of a defect
+is not evidence that somebody fixed it. Confirmed Repaired needs a person, a note and a
+piece of evidence, and the evidence is stored with the status change.
+
+**What this does not claim.** The matching rule is a distance test, not a measurement of
+identity: two different potholes 5 m apart with 3 m accuracies can satisfy it, and one
+pothole photographed from two positions 40 m apart with 5 m accuracies will not. The
+rule is honest about what the data can support, and the interface shows every automatic
+match as automatic so a reviewer can disagree with it.
+
+## 13h. Confidence bands, and what they are not
+
+Each detection carries a band: High at 70% confidence and above, Medium from 45% to
+70%, Low below 45%. The thresholds are this project's own reading of the measured
+precision-recall curve on the RDD2022 test split, and they are printed wherever the
+bands are shown. A band says how sure the detector was about that box. It is not a risk
+score, not a probability that the damage is real, and not a priority: severity and
+priority are separate documented rules in ``app/severity.py``, and the interface says so
+next to the table.
 
 ## 14. Results and Discussion
 
