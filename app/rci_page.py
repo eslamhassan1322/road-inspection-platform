@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import database, rci
+from app import database, rci, versions
 
 BAND_COLOURS = {
     "Excellent": "#2e8b57",
@@ -109,6 +109,15 @@ def render() -> None:
         return
 
     scored.sort(key=lambda item: item["result"]["score"])
+
+    # The ranking mixes every road, so it mixes every version that produced a record. If
+    # there is more than one, the ranking compares models as well as roads and the page has
+    # to say so before anybody reads the order as a difference between roads.
+    fingerprints = database.version_fingerprints()
+    if len(fingerprints) > 1:
+        version_check = versions.compare(fingerprints)
+        st.error("These scores come from more than one model or application version")
+        st.markdown(version_check["warning"])
 
     provisional = [item for item in scored if item["result"]["provisional"]]
     if provisional:

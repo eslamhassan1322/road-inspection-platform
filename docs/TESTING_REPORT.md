@@ -224,6 +224,15 @@ on more than one day).
 | Each role, through the real application | Signed in with `streamlit.testing` against the real app, one account per role: pages offered Administrator 20, Inspector 15, Engineer 12, Supervisor 11, Viewer 9. Each role's forbidden page was refused with the permission and the role named in the message |
 | The command line | `python -m app.auth create` and `list` work; the list shows the five seeded accounts with their roles |
 
+## 5g. Comparing records across versions (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| Unit tests | `python -m pytest tests -q` - **398 passed, 1 skipped** (388 before this round) |
+| The rule, `tests/test_versions.py` | Two records from one checkpoint are comparable and carry no warning; two checkpoints are not comparable and the warning names both; only the field that differs is named (an agreeing checkpoint is not dragged into the message); two `unversioned` records agree; `unversioned` against a versioned record does not |
+| The database side | `database.version_fingerprints` counts records per version combination (2 and 3 for two seeded checkpoints) and returns nothing on an empty database; `road_history` carries the four stamps, so a trend can compare them |
+| Where it is read | Driven headlessly: a road seeded with two checkpoints, opened on the Road trends page, raises "This history spans more than one model or application version" and prints "checkpoint best.pt@11111111 (1 record(s)); checkpoint best.pt@22222222 (1 record(s))". The same banner sits above the before-and-after comparison and above the road condition ranking |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.

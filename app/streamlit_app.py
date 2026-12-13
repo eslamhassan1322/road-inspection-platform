@@ -556,6 +556,16 @@ def before_after_section(result: dict) -> None:
     choice = st.selectbox("Compare with an earlier inspection at this location", list(options), key=f'ba-{result["inspection_id"]}')
     earlier_id = options[choice]
 
+    # The rule from the specification: never compare results across model versions without
+    # identifying the difference. The warning sits here, above the comparison, because a
+    # warning inside a collapsed panel is a warning nobody reads.
+    earlier_record = database.get_inspection(earlier_id) or {}
+    this_record = database.get_inspection(result["inspection_id"]) or {}
+    version_check = versions.compare([earlier_record, this_record])
+    if not version_check["comparable"]:
+        st.error("These two records were made by different versions")
+        st.markdown(version_check["warning"])
+
     if st.button("Link these two and check whether the defect is still there", key=f'link-{result["inspection_id"]}'):
         outcome = database.link_inspection(result["inspection_id"], earlier_id)
         st.session_state[f'link-outcome-{result["inspection_id"]}'] = outcome

@@ -109,3 +109,73 @@ def describe(record: dict) -> str:
         f"confidence {record.get('conf_threshold') if record.get('conf_threshold') is not None else 'not recorded'}, "
         f"image size {record.get('imgsz') if record.get('imgsz') is not None else 'not recorded'}"
     )
+
+
+# -- comparing records ------------------------------------------------------
+
+# The fields that decide whether two results may be compared at all. The checkpoint is the
+# bytes the model actually ran, the model and dataset versions say what it was trained from,
+# and the application version matters because the severity rule and the index are code: a
+# change there moves a score with no change to the road.
+COMPARISON_FIELDS = ("checkpoint_id", "model_version", "dataset_version", "app_version")
+
+FIELD_LABELS = {
+    "checkpoint_id": "checkpoint",
+    "model_version": "model version",
+    "dataset_version": "dataset version",
+    "app_version": "application version",
+}
+
+
+def identity(record: dict) -> tuple:
+    """The tuple that decides comparability. A missing value is ``unversioned``."""
+    return tuple((record.get(field) or UNVERSIONED) for field in COMPARISON_FIELDS)
+
+
+def compare(records: list[dict]) -> dict:
+    """Whether a set of records was produced by the same thing, and what to say if not.
+
+    The specification's rule is that results from different model versions are never
+    compared without identifying the difference. This returns the difference in words a
+    person can read, so the caller can put it beside the comparison rather than in a
+    provenance note nobody opens.
+
+    ``comparable`` is False as soon as one field differs. Two records that are both
+    ``unversioned`` are comparable: they agree, and the agreement is honest.
+    """
+    identities = [identity(record) for record in records]
+    if not identities:
+        return {"comparable": True, "variants": [], "fields": [], "warning": "", "records": 0}
+
+    variants: dict[tuple, int] = {}
+    for item in identities:
+        variants[item] = variants.get(item, 0) + 1
+
+    if len(variants) == 1:
+        return {"comparable": True, "variants": [], "fields": [], "warning": "", "records": len(records)}
+
+    # Which fields actually differ across the set.
+    differing = [
+        field
+        for index, field in enumerate(COMPARISON_FIELDS)
+        if len({item[index] for item in identities}) > 1
+    ]
+    described = []
+    for item, count in variants.items():
+        parts = [f"{FIELD_LABELS[field]} {item[index]}" for index, field in enumerate(COMPARISON_FIELDS) if field in differing]
+        described.append(f"{', '.join(parts)} ({count} record(s))")
+
+    warning = (
+        "These records were not produced by the same thing: "
+        + "; ".join(described)
+        + ". A difference between them may come from that change rather than from the road, so read the comparison "
+        "as a difference in what was measured, not only in what is there. Re-inspecting with one checkpoint is the "
+        "only way to compare like with like."
+    )
+    return {
+        "comparable": False,
+        "variants": described,
+        "fields": differing,
+        "warning": warning,
+        "records": len(records),
+    }

@@ -48,3 +48,129 @@ def test_the_stamp_is_stored_with_the_record(tmp_path, monkeypatch):
     assert stored["app_version"] == versions.APP_VERSION
     assert stored["model_version"] == versions.UNVERSIONED
     assert stored["checkpoint_id"] == versions.UNVERSIONED
+
+
+# -- comparing records across versions --------------------------------------
+
+
+def record(**fields) -> dict:
+    base = {
+        "checkpoint_id": "best.pt@288b620a",
+        "model_version": "1.0.0",
+        "dataset_version": "rdd2022-v1",
+        "app_version": "1.0.0",
+    }
+    base.update(fields)
+    return base
+
+
+def test_records_from_the_same_model_are_comparable():
+    result = versions.compare([record(), record()])
+    assert result["comparable"] is True
+    assert result["warning"] == ""
+    assert result["fields"] == []
+
+
+def test_two_checkpoints_are_not_comparable_and_the_warning_names_both():
+    result = versions.compare([record(), record(checkpoint_id="best.pt@aaaaaaaa")])
+    assert result["comparable"] is False
+    assert result["fields"] == ["checkpoint_id"]
+    assert "best.pt@288b620a" in result["warning"]
+    assert "best.pt@aaaaaaaa" in result["warning"]
+    assert "not produced by the same thing" in result["warning"]
+
+
+def test_only_the_field_that_differs_is_named():
+    result = versions.compare([record(), record(app_version="1.1.0")])
+    assert result["comparable"] is False
+    assert result["fields"] == ["app_version"]
+    assert "application version 1.1.0" in result["warning"]
+    # A field that agrees must not be dragged into the message.
+    assert "checkpoint best.pt@aaaaaaaa" not in result["warning"]
+    assert "dataset version" not in result["warning"]
+
+
+def test_two_unversioned_records_agree_with_each_other():
+    unversioned = record(checkpoint_id=None, model_version=None, dataset_version=None, app_version=None)
+    result = versions.compare([unversioned, unversioned])
+    assert result["comparable"] is True
+    assert result["warning"] == ""
+
+
+def test_an_unversioned_record_against_a_versioned_one_is_not_comparable():
+    result = versions.compare([record(), record(checkpoint_id=None)])
+    assert result["comparable"] is False
+    assert "unversioned" in result["warning"]
+
+
+def test_an_empty_list_is_trivially_comparable():
+    assert versions.compare([])["comparable"] is True
+
+
+def test_every_field_that_decides_comparability_is_named():
+    assert versions.COMPARISON_FIELDS == ("checkpoint_id", "model_version", "dataset_version", "app_version")
+    for field in versions.COMPARISON_FIELDS:
+        assert field in versions.FIELD_LABELS
+
+
+def test_the_database_counts_each_version_fingerprint(tmp_path):
+    db_path = tmp_path / "versions.db"
+    database.init_db(db_path)
+    for checkpoint, count in (("best.pt@11111111", 2), ("best.pt@22222222", 3)):
+        for _ in range(count):
+            database.save_inspection(
+                {
+                    "source_type": "image",
+                    "source_name": "photo.jpg",
+                    "location": "Ring Road",
+                    "severity_level": "Low",
+                    "severity_score": 5.0,
+                    "severity_reasons": ["seeded"],
+                    "checkpoint_id": checkpoint,
+                    "model_version": "1.0.0",
+                    "dataset_version": "rdd2022-v1",
+                    "app_version": "1.0.0",
+                },
+                [],
+                db_path=db_path,
+            )
+
+    fingerprints = database.version_fingerprints(db_path)
+
+    assert len(fingerprints) == 2
+    assert {row["checkpoint_id"]: row["inspections"] for row in fingerprints} == {
+        "best.pt@11111111": 2,
+        "best.pt@22222222": 3,
+    }
+
+
+def test_an_empty_database_has_no_fingerprints(tmp_path):
+    db_path = tmp_path / "empty.db"
+    database.init_db(db_path)
+    assert database.version_fingerprints(db_path) == []
+
+
+def test_a_road_history_carries_the_stamps_a_trend_needs(tmp_path):
+    db_path = tmp_path / "history.db"
+    database.init_db(db_path)
+    for index, checkpoint in enumerate(("best.pt@11111111", "best.pt@22222222")):
+        database.save_inspection(
+            {
+                "source_type": "image",
+                "source_name": f"photo{index}.jpg",
+                "location": "Ring Road",
+                "severity_level": "Low",
+                "severity_score": 5.0,
+                "severity_reasons": ["seeded"],
+                "checkpoint_id": checkpoint,
+                "app_version": "1.0.0",
+            },
+            [],
+            db_path=db_path,
+        )
+
+    history = database.road_history("ring road", db_path=db_path)
+
+    assert len(history) == 2
+    assert {row["checkpoint_id"] for row in history} == {"best.pt@11111111", "best.pt@22222222"}
+    assert versions.compare(history)["comparable"] is False

@@ -1588,7 +1588,8 @@ def road_history(location_key: str, db_path: Path | str | None = None) -> list[d
         inspections = connection.execute(
             """
             SELECT id, report_reference, created_at, source_name, severity_level, severity_score,
-                   priority_score, detection_count, road_type
+                   priority_score, detection_count, road_type,
+                   checkpoint_id, model_version, dataset_version, app_version
             FROM inspections
             WHERE COALESCE(location_key, '') = ?
             ORDER BY id
@@ -1778,7 +1779,8 @@ def segment_history(segment_id: int, db_path: Path | str | None = None) -> list[
         inspections = connection.execute(
             """
             SELECT id, report_reference, created_at, source_name, severity_level, severity_score,
-                   priority_score, detection_count, road_type
+                   priority_score, detection_count, road_type,
+                   checkpoint_id, model_version, dataset_version, app_version
             FROM inspections WHERE segment_id = ? ORDER BY id
             """,
             (int(segment_id),),
@@ -2227,5 +2229,30 @@ def video_tracks_for(inspection_id: int, db_path: Path | str | None = None) -> l
         rows = connection.execute(
             "SELECT * FROM video_tracks WHERE inspection_id = ? ORDER BY first_frame, track_ref",
             (inspection_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def version_fingerprints(db_path: Path | str | None = None) -> list[dict]:
+    """Every distinct set of version stamps in the database, with how many records carry it.
+
+    One row means every result in the database came from the same model and the same
+    application build, and a comparison across records is a comparison of roads. More than
+    one row means a comparison may be a comparison of models, and the caller has to say so.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT COALESCE(NULLIF(TRIM(checkpoint_id), ''), 'unversioned') AS checkpoint_id,
+                   COALESCE(NULLIF(TRIM(model_version), ''), 'unversioned') AS model_version,
+                   COALESCE(NULLIF(TRIM(dataset_version), ''), 'unversioned') AS dataset_version,
+                   COALESCE(NULLIF(TRIM(app_version), ''), 'unversioned') AS app_version,
+                   COUNT(*) AS inspections,
+                   MIN(created_at) AS first_seen,
+                   MAX(created_at) AS last_seen
+            FROM inspections
+            GROUP BY 1, 2, 3, 4
+            ORDER BY last_seen DESC
+            """
         ).fetchall()
     return [dict(row) for row in rows]

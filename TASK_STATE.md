@@ -2,6 +2,35 @@
 
 Updated after every major stage. Newest entry first.
 
+## Never compare across versions silently (2026-12-13)
+
+Section 7 of the specification asks that every inspection preserve the model and dataset
+version, and that results from different model versions are never compared without
+identifying the difference. The stamps were already on every record (`app/versions.py`,
+commit 6eb0196). The rule was not enforced anywhere: the before-and-after comparison, the
+road trends page and the road condition ranking would happily compare a record made by one
+checkpoint with a record made by another and say nothing.
+
+`versions.compare` now returns the difference in a sentence a person can read, naming only
+the fields that actually differ - checkpoint, model version, dataset version, application
+version - with the number of records behind each. Two records that are both `unversioned`
+agree, and are treated as comparable, because that agreement is honest.
+
+It is shown **where the comparison is read**, not in a provenance panel:
+
+* the before-and-after section on the inspection page, above the link action, as an error
+  banner when the two records came from different versions;
+* the road trends page, above the chart, when the history spans more than one version;
+* the road condition page, above the ranking, when `database.version_fingerprints` finds
+  more than one set of stamps in the database - because a ranking that mixes models ranks
+  models as well as roads.
+
+10 new tests: the warning names both checkpoints and only the fields that differ, two
+unversioned records are comparable, an unversioned record against a versioned one is not,
+the fingerprint query counts records per combination, and a road history carries the stamps
+a trend needs. Verified headlessly: a road seeded with two checkpoints raises the banner and
+prints "checkpoint best.pt@11111111 (1 record(s)); checkpoint best.pt@22222222 (1 record(s))".
+
 ## Accounts and the five roles (2026-12-13)
 
 The audit's last item, and the largest. `app/auth.py`: a user store, PBKDF2-HMAC-SHA256

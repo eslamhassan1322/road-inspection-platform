@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import database, rci
+from app import database, rci, versions
 
 
 def render() -> None:
@@ -54,6 +54,13 @@ def render() -> None:
         title = labels[choice]
 
     st.caption(f"Showing {title}.")
+
+    # A trend across a model change is a trend across two measurements. Say so where the
+    # chart is read, not in a footnote.
+    version_check = versions.compare(history)
+    if not version_check["comparable"]:
+        st.error("This history spans more than one model or application version")
+        st.markdown(version_check["warning"])
 
     if len(history) < 2:
         st.warning(
