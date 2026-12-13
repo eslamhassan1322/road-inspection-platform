@@ -17,7 +17,7 @@ The file each one comes from is named next to it.
 | Weights identity | sha256 `288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4` |
 | Egyptian test split | 139 images, held out by source video, 326 ground-truth boxes |
 | Scorer | `eval/egyptian_rdd_eval.py`, predictions taken at a confidence floor of 0.001 |
-| Result file | `eval/results/egyptian_transfer.json` (produced on Kaggle by the run described at the bottom) |
+| Result file | `eval/results/egyptian_transfer.json` (Experiment A), `eval/results/egyptian_run1_640_base.json` (run 1) |
 
 The Egyptian export has two classes, `Crack` and `Pothole`. `Pothole` is D40
 exactly. `Crack` is scored against the **union** of D00, D10 and D20: a ground-truth
@@ -163,7 +163,7 @@ Read that table the right way:
 
 | run | what it changes | crack AP@0.5 | pothole AP@0.5 | training time |
 | --- | --- | --- | --- | --- |
-| 1 | 640 px, natural class mix | 0.3904 | 0.5258 | 10.8 min |
+| 1 | 640 px, natural class mix | 0.3904 | 0.5258 | 10.8 min (`egyptian_run1_640_base.json`) |
 | 2 | 640 px, every pothole image listed twice | see `eval/results/` | see `eval/results/` | pending |
 | 3 | 1024 px, natural class mix | see `eval/results/` | see `eval/results/` | pending |
 
