@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 357 passed
+## 1. Unit tests - 395 passed, 1 skipped
 
 ```
 python -m pytest tests -q
-357 passed, 3 warnings in 13.9s
+395 passed, 1 skipped, 3 warnings in 15.1s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 357 passed, 3 warnings, 13.9 s (count as of the two-way sync round) |
+| Unit tests | `python -m pytest tests -q` - 395 passed, 1 skipped, 3 warnings, 15.1 s (count on main after the two-way sync and privacy rounds; the skip needs an exported ONNX model) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |

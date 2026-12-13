@@ -147,7 +147,7 @@ its reasons spread over their own characters ("a |   | r | e | a | s | o | n"). 
 rows already stored that way are repaired when the database opens, because the damage is
 exactly reversible.
 
-**Verified.** 350 tests pass (23 new in `tests/test_sync_v2.py`), including commutativity
+**Verified.** 395 tests pass on main, 1 skipped (23 new in `tests/test_sync_v2.py`, 7 in `tests/test_sync_ui.py`), including commutativity
 (A then B equals B then A), tombstone suppression, the three contested states, and the
 training export's withheld count. All 20 Streamlit pages render with 0 exceptions on a
 seeded database after the schema change.
