@@ -530,10 +530,17 @@ files in every case, so the fix is a list rather than an investigation.
 
 **Run on the Egyptian export** (`docs/DATASET_QUALITY.md` has the full table), the gate
 reported 1,349 images and 3,131 boxes, no invalid boxes, no missing label files, an
-imbalance ratio of 1.03, and one pair of images that are the same picture saved twice
-inside `test`. It also reported the two facts that decide how the set may be used: D10 and
-D20 have no ground truth at all, and 1,542 boxes (49% of the set) come from the single
-`Crack` class, which the evaluation rule spreads over D00, D10 and D20.
+imbalance ratio of 1.03, and no duplicates at all. It also reported the two facts that
+decide how the set may be used: D10 and D20 have no ground truth at all, and 1,542 boxes
+(49% of the set) come from the single `Crack` class, which the evaluation rule spreads
+over D00, D10 and D20.
+
+The duplicate check earned its second stage on this dataset. Two frames of one video,
+four frames apart, hash identically because the camera was stationary; the first version
+of the gate called them the same picture saved twice and would have had a real test frame
+deleted. The 32x32 correlation put them at 0.95 and their mean absolute pixel difference
+at 13.7 of 255, so they are two frames, not a duplicate, and the rule now requires the
+correlation before anything is called one.
 
 ## 14. Results and Discussion
 

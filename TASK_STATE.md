@@ -23,7 +23,9 @@ standard `images/<split>` layout and this project's `<split>/images` one):
 * duplicates in two stages - a 64-bit difference hash proposes candidate pairs, a 32x32
   correlation confirms them - separating byte-identical files, the same picture saved
   twice, and near duplicates within a split (expected for video frames) from near
-  duplicates *across* splits (leakage, rejected);
+  duplicates *across* splits (leakage, rejected). The confirmation is required for every
+  candidate, including an identical hash: two frames of a stationary camera hash alike and
+  are not duplicates;
 * label geometry and pairing: boxes outside the image, zero-size and sub-threshold boxes,
   class ids outside the list, unparseable lines, one box annotated twice, whole-frame
   boxes, images without a label file, label files without an image;
@@ -39,9 +41,13 @@ the command exits non-zero when a check rejects, so it can gate a script. It rea
 
 **Run on the Egyptian export** (1,349 images, 3,131 boxes): verdict warn. No invalid
 boxes, no missing labels, imbalance 1.03, resolution uniformly 640x640, no cross-split
-near duplicates after the correlation step, and **one pair of images in `test` that are
-the same picture saved twice** - a frozen stretch of one video, which the export's
-source-frame deduplication could not see because the two frames carry different numbers.
+near duplicates, and **no duplicates at all**. The first version of the check did report
+one: `IMG_3998-1-_MOV-0261` and `IMG_3998-1-_MOV-0265`, four frames apart in one video,
+hash identically because the camera was stationary. Their 32x32 correlation is 0.95 and
+their mean absolute pixel difference is 13.7 of 255, so they are two frames, not one
+picture twice - the gate was wrong and the fix was to require the correlation for an
+identical hash too. Both frames stay, and the build script now drops a frame only when the
+correlation confirms it (`tests/test_egyptian_prepare.py`).
 D10 and D20 have no ground truth, which the report states instead of leaving a reader to
 assume four classes were measured.
 

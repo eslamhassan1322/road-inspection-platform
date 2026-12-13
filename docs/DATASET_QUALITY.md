@@ -32,22 +32,28 @@ Verdict: **warn**.
 | One box annotated twice | 0 |
 | Boxes over 60% of the frame | 1 |
 | Byte-identical pairs | 0 |
-| Same picture saved twice | 1 |
+| Pictures saved twice | 0 |
 | Near-duplicate pairs across splits | 0 |
 | Near-duplicate clusters | 10 (largest 5 images, 2% of the set in some cluster) |
+| Hash matches disproved by the correlation | 20 near, 1 identical hash |
 | Classes with no ground truth |  |
 | Instances under the union rule | 1,542 (49% of all boxes) |
 
-**The duplicate.** `IMG_3998-1-_MOV-0261_jpg.jpg` and `IMG_3998-1-_MOV-0265_jpg.jpg` in `test` are the same
-picture saved twice: identical hash, different bytes. They are two frames of one video
-whose numbers differ, so the export's source-frame deduplication could not see them. One
-of the pair should be dropped; until it is, the test set's 139 images are 138 distinct
-pictures. This is the only duplicate the gate found.
+**Duplicates: none, and that answer took two stages to reach.** The first version of the
+check compared 64-bit difference hashes only, and reported `IMG_3998-1-_MOV-0261` and
+`IMG_3998-1-_MOV-0265` in `test` as the same picture saved twice. They are four frames
+apart in one video: the camera was stationary, so at 8x8 the two frames hash identically.
+At full resolution they are not the same picture - mean absolute pixel difference 13.7 of
+255, maximum 200 - and the 32x32 correlation puts them at 0.95, below the 0.98 the gate
+requires before it calls anything a duplicate. So the gate was wrong, the rule now
+confirms every candidate including an identical hash, and both frames stay. Nothing was
+deleted from the dataset. The build script applies the same rule (`drop_identical_frames`
+in `data/prepare_egyptian_yolo.py`, tested in `tests/test_egyptian_prepare.py`) and dropped
+nothing.
 
-**The cross-split number is the one that matters most, and it is 0.** The first pass of the
-gate reported 7 cross-split pairs from the hash alone; every one failed the 32x32
-correlation check. That is why the second stage exists: at 8x8 two different roads look
-alike, and a gate that rejected on the hash alone would be wrong more often than right.
+The same stage disproved 20 near-hash pairs, including the 7 cross-split
+pairs the hash alone reported on the first pass. The cross-split count that matters is
+0: the split by source video holds up.
 
 **The two facts that limit how the set may be used** are also numbers here: D10 and D20
 have no ground truth at all, and 1,542 boxes

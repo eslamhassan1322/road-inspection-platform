@@ -14,7 +14,12 @@ project can train and evaluate on:
     training. Roboflow's own random split puts 520 of the 1,370 source frames in
     more than one folder, which would flatter every number measured on it;
   * unlabelled images, visibly broken composites and unlabelable boxes dropped,
-    each counted in the report it writes.
+    each counted in the report it writes;
+  * frames that are the same picture as a frame already kept dropped too. Two
+    frames of one video can be pixel-identical (a frozen stretch) while carrying
+    different frame numbers, so collapsing by name does not catch them: the
+    export shipped one such pair in `test` until `data/quality_gate.py` found it.
+    The same rule is applied here, at build time, so a rebuilt export has none.
 
     python data/prepare_egyptian_yolo.py --zip data/raw/egyptian/RDD.v8i.yolov8.zip \
         --out data/egypt_yolo
@@ -30,6 +35,7 @@ import collections
 import json
 import re
 import shutil
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -37,10 +43,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# One implementation of the duplicate rule, shared with the gate that checks the
+# export afterwards, so the build and the check cannot drift apart.
+from data.quality_gate import difference_hash, hamming, pair_similarity  # noqa: E402
+
 CLASS_NAMES = ['D00', 'D10', 'D20', 'D40']   # the model's class order
 CRACK_TO, POTHOLE_TO = 0, 3                  # Crack -> D00, Pothole -> D40
 SEAM_DROP = 3.0                              # brightness step at the centre: broken composite
 MIN_BOX = 0.004                              # shortest side, fraction of the image
+IDENTICAL_SIMILARITY = 0.995                 # 32x32 correlation: the same picture
 TEST_VIDEOS = ['IMG_3998-1-_MOV', 'WhatsApp-Video-2024-03-22-at-14_41_20_mp4',
                'WhatsApp-Video-2024-03-22-at-15_08_52_mp4', 'IMG_3994-1-_MOV']
 VAL_VIDEOS = ['IMG_3997-1-_MOV', 'WhatsApp-Video-2024-03-22-at-15_01_35_mp4',
@@ -79,6 +92,33 @@ def seam_score(gray: np.ndarray) -> float:
         near = np.concatenate([d[max(0, c - 60):c - 3], d[c + 3:c + 60]])
         out.append(float(d[c] / (np.median(near) + 1e-3)))
     return min(out)
+
+
+def drop_identical_frames(items: list[dict]) -> tuple[list[dict], list[tuple[dict, dict]]]:
+    """Keep one image per picture, dropping frames that duplicate an earlier one.
+
+    ``items`` must be in a deterministic order, and each item needs a ``path``. A frame is
+    dropped when its difference hash matches an already-kept frame exactly and the 32x32
+    correlation confirms it, which is the same two-stage rule the gate applies. Returns
+    the kept items and the (dropped, kept) pairs, so the report can name what went.
+    """
+    kept: list[dict] = []
+    dropped: list[tuple[dict, dict]] = []
+    hashes: list[int] = []
+    for item in items:
+        item['hash'] = difference_hash(item['path'])
+        match = None
+        for index, previous in enumerate(kept):
+            if hamming(item['hash'], hashes[index]) == 0 and \
+                    pair_similarity(item['path'], previous['path']) >= IDENTICAL_SIMILARITY:
+                match = previous
+                break
+        if match is None:
+            kept.append(item)
+            hashes.append(item['hash'])
+        else:
+            dropped.append((item, match))
+    return kept, dropped
 
 
 def read_boxes(label_path: Path):
@@ -143,7 +183,17 @@ def main() -> None:
                 reasons['broken_composite'] += 1
             else:
                 clean.append(it)
+        # The same picture twice: a frozen stretch of a video carries two frame numbers.
+        clean.sort(key=lambda i: (i['video'], i['frame']))
+        clean, identical = drop_identical_frames(clean)
+        if identical:
+            reasons['identical_frames'] = len(identical)
         report['dropped'] = dict(reasons)
+        report['identical_frames'] = [
+            {'dropped': f"{item['video']}-{item['frame']}",
+             'kept': f"{kept_item['video']}-{kept_item['frame']}"}
+            for item, kept_item in identical
+        ]
 
         # Split by source video.
         def split_of(video: str) -> str:

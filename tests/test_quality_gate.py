@@ -199,6 +199,37 @@ def test_the_same_picture_in_two_splits_is_leakage(tmp_path):
     assert any("straddle a split" in message or "across splits" in message for message in report["rejected"])
 
 
+def test_a_hash_match_without_a_pixel_match_is_not_a_duplicate(tmp_path, monkeypatch):
+    """The bug this pins: two frames of a stationary camera share a coarse hash.
+
+    The gate called them "the same picture saved twice" on the hash alone, and the fix was
+    to confirm the hash with the 32x32 correlation before calling anything a duplicate.
+    """
+    import data.quality_gate as gate
+
+    build(tmp_path, {"train": clean_split(0, count=3), "test": clean_split(100, count=3)})
+    monkeypatch.setattr(gate, "difference_hash", lambda path: 12345)
+    monkeypatch.setattr(gate, "pair_similarity", lambda first, second: 0.40)
+    report = run_gate(tmp_path, thresholds=SMALL)
+    duplicates = report["checks"]["duplicates"]
+    assert duplicates["same_scene_pairs"] >= 1
+    assert duplicates["visually_identical_groups"] == 0
+    assert duplicates["exact_duplicate_groups"] == 0
+    assert not any(finding["check"] == "duplicates" for finding in report["findings"])
+
+
+def test_a_hash_match_with_a_pixel_match_is_a_duplicate(tmp_path, monkeypatch):
+    import data.quality_gate as gate
+
+    build(tmp_path, {"train": clean_split(0, count=3), "test": clean_split(100, count=3)})
+    monkeypatch.setattr(gate, "difference_hash", lambda path: 12345)
+    monkeypatch.setattr(gate, "pair_similarity", lambda first, second: 0.999)
+    report = run_gate(tmp_path, thresholds=SMALL)
+    duplicates = report["checks"]["duplicates"]
+    assert duplicates["visually_identical_groups"] == 1
+    assert any("same picture saved twice" in finding["message"] for finding in report["findings"])
+
+
 def test_two_different_roads_are_not_called_duplicates(tmp_path):
     """The coarse hash must not turn two similar-looking scenes into a rejection."""
     build(tmp_path, {"train": clean_split(0, count=4), "test": clean_split(100, count=4)})

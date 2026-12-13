@@ -440,10 +440,12 @@ def check_duplicates(dataset: dict, thresholds: dict) -> dict:
     by_hash: dict[int, list[dict]] = defaultdict(list)
     for item in items:
         by_hash[item["hash"]].append(item)
-    # Two different things look the same to a hash: the same bytes twice, and the same
-    # picture saved twice. The first is a defect wherever it is; the second is a
-    # duplicate too, and it is reported separately because a person fixes it the same way.
+    # Three different things look the same to a coarse hash: the same bytes twice, the same
+    # picture saved twice, and two frames of one stationary camera. The first two are
+    # duplicates; the third is not, and calling it one would throw away a real test frame.
+    # So an identical hash is a candidate, and the 32x32 correlation decides which it is.
     exact_groups, visual_groups = [], []
+    same_scene_pairs = 0
     for group in by_hash.values():
         if len(group) < 2:
             continue
@@ -455,7 +457,24 @@ def check_duplicates(dataset: dict, thresholds: dict) -> dict:
             if len(same) > 1:
                 exact_groups.append(same)
         if len(digests) > 1:
-            visual_groups.append(group)
+            # One representative per distinct file, then confirm every pair of them.
+            representatives = [items[0] for items in digests.values()]
+            confirmed = []
+            for i in range(len(representatives)):
+                for j in range(i + 1, len(representatives)):
+                    a, b = representatives[i], representatives[j]
+                    if pair_similarity(a["path"], b["path"]) >= thresholds["near_duplicate_similarity"]:
+                        confirmed.extend([a, b])
+                    else:
+                        same_scene_pairs += 1
+            if confirmed:
+                seen, unique = set(), []
+                for item in confirmed:
+                    if item["name"] not in seen:
+                        seen.add(item["name"])
+                        unique.append(item)
+                if len(unique) > 1:
+                    visual_groups.append(unique)
 
     clusters = cluster_hashes(items, thresholds["near_duplicate_hamming"])
     cross_split_pairs = []
@@ -543,6 +562,7 @@ def check_duplicates(dataset: dict, thresholds: dict) -> dict:
         "within_split_near_pairs": dict(within_split_pairs),
         "cross_split_near_pairs": len(cross_split_pairs),
         "hash_only_pairs": hash_only_pairs,
+        "same_scene_pairs": same_scene_pairs,
         "cross_split_examples": cross_split_pairs[:10],
         "cluster_composition": _cluster_composition(items, clusters),
         "findings": findings,
