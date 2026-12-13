@@ -50,9 +50,16 @@ nothing here can delete or recall it.
 
 ## 3. Who can see it
 
-Today: whoever can read the file. There are **no logins and no roles yet**, so the
-database has the protection of the filesystem and nothing more. This is the honest
-statement of the current state, and it is the gap the authentication work closes.
+Inside the application: five roles, one permission per page, and a page with no
+permission is refused (`docs/AUTH.md`). A Viewer sees the dashboards, the reports and the
+history; an Inspector can also run inspections; an Engineer can also review detections; a
+Supervisor can also approve reports and move maintenance priorities; an Administrator can
+also manage users and settings. Sign-ins, failures and role changes are appended to
+`auth_events`, which SQLite refuses to rewrite.
+
+Outside the application: whoever can read the file. **There is still no encryption at
+rest**, so a copy of `data/app/inspections.db` is readable by anybody who takes it, roles or
+no roles, and disk encryption on the machine is the control that covers that.
 
 What does exist:
 
@@ -69,8 +76,8 @@ What does **not** exist, and is not claimed:
 * No encryption at rest. The SQLite file is plain bytes; anybody who can copy it can read
   it. Disk encryption on the machine is the control that covers this, not this
   application.
-* No per-user access control inside the application, and therefore no way to show one
-  person's inspections to them and not to somebody else.
+* No per-record ownership: a Viewer sees every record in the database, because there is
+  one organisation and one database. Separating tenants is not built.
 * No key rotation, no rate limiting, and no audit log of reads. The audit trail records
   decisions about detections, not who opened which page.
 * On the deployed demonstration, the database is a file inside the hosting container. It
@@ -145,11 +152,10 @@ and the ones that are kept have a 90-day life.
    you deleted something still contains it, so this step matters.
 4. Anything you exported (CSV, PDF, bundle) is outside this application's reach.
 
-## 7. What changes with authentication and roles
+## 7. Accounts and roles
 
-When logins and the five roles land, the sections above change in three ways, and this
-document has to change with them: the database gains a user store, so "who can see it"
-stops being "whoever can read the file"; page access becomes a permission rather than a
-convention; and the audit trail starts recording who did what through the interface, not
-only who reviewed a detection. The retention rules do not change, because they are about
-how long a thing is kept rather than who may see it.
+Section 3 above is the current state: five roles, a permission per page, an append-only
+access log, and an open demonstration mode while no account exists. What that does not
+change is retention: how long a thing is kept is a separate question from who may see it,
+and the answer to the first is still the 90-day photo window and the records that have no
+expiry.

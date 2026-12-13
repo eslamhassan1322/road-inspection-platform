@@ -210,6 +210,20 @@ on more than one day).
 | Retention | A 400-day-old photo is deleted and its record, detection count and position survive; a fresh photo is kept; a record that never had a photo is untouched; a run with nothing to delete reports 0 |
 | The written policy | `docs/PRIVACY.md` exists, names the 90-day window, the 0.85 threshold and the missing plate blurring, and a test fails if the document and the module drift apart |
 
+## 5f. Accounts and the five roles (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| Unit tests | `python -m pytest tests -q` - **388 passed, 1 skipped**, 3 warnings (363 before this round) |
+| Passwords, `tests/test_auth.py` | The plaintext never appears in the stored value; the same password hashes differently every time; a wrong password and five kinds of broken hash all fail without raising; a password under 8 characters is refused; a wrong password and a missing user produce the **same** message and the missing-user path still spends the hashing time |
+| Users | Create, authenticate, duplicate username refused, a role outside the five refused, a disabled account refused with its own reason, a role change takes effect and is logged, deletion removes access |
+| The matrix | Each role asserted permission by permission against the specification's own words, plus: an unknown role holds nothing, every role has a matrix entry, and every permission it names exists |
+| The gate | A page with no mapping is refused; all 21 routable pages are mapped (the test fails if the application grows an unmapped page); a Viewer is refused New inspection, Camera snapshot, Review, Risk alerts and Backup and sync; an Administrator is allowed every mapped page; `allowed_pages` keeps the order and drops the refused |
+| Open demonstration mode | The mode is `demo` with an empty store, the demo identity is labelled, it can open New inspection, and it is refused Backup and sync and Threshold trade-off with a message that names the reason. `RIP_DEMO_READ_ONLY=1` refuses New inspection and leaves Dashboard open, and does not restrict a real account |
+| The access log | Sign-ins and failed sign-ins are both recorded, and SQLite refuses to `UPDATE` or `DELETE` an `auth_events` row |
+| Each role, through the real application | Signed in with `streamlit.testing` against the real app, one account per role: pages offered Administrator 20, Inspector 15, Engineer 12, Supervisor 11, Viewer 9. Each role's forbidden page was refused with the permission and the role named in the message |
+| The command line | `python -m app.auth create` and `list` work; the list shows the five seeded accounts with their roles |
+
 ## 6. What was NOT verified
 
 State these honestly if you are asked.

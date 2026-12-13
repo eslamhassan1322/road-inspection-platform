@@ -2,6 +2,40 @@
 
 Updated after every major stage. Newest entry first.
 
+## Accounts and the five roles (2026-12-13)
+
+The audit's last item, and the largest. `app/auth.py`: a user store, PBKDF2-HMAC-SHA256
+password hashing (240,000 iterations, per-user salt, constant-time compare, parameters
+stored with the hash), an append-only access log that SQLite refuses to rewrite, the five
+roles from the 12 December specification, and one permission per page.
+
+**The gate, not the menu.** The sidebar only offers the pages a role may open, and the same
+check runs again before routing, because a navigation list is a convenience. A page with
+**no** permission mapping is **refused**, and a test fails if the application grows a page
+that `PAGE_PERMISSIONS` does not know about - the failure mode that matters is a page added
+later with no gate.
+
+**The public demonstration had to keep working.** A login wall in front of the deployed app
+would break the thing the project is demonstrated with, so while the user store is empty
+the application runs as one labelled identity, `demo (no accounts configured)`, holding the
+Inspector role: it can inspect and read, and the administrative pages are refused. The
+state is printed in the sidebar, not only in the docs, so a deployment cannot be mistaken
+for a secured one. `RIP_DEMO_READ_ONLY=1` turns the same mode read-only for a public
+deployment that should never accept a write. As soon as one account exists the mode flips
+to accounts and nothing is reachable without a role.
+
+**Walked, not just asserted.** Each of the five roles was signed in through the real
+application with `streamlit.testing`, and the pages offered differ per role as they should:
+Administrator 20, Inspector 15, Engineer 12, Supervisor 11, Viewer 9. Each role's forbidden
+page was then refused with a message naming the permission and the role - Backup and sync
+for the Inspector, New inspection for the Engineer, Review for the Supervisor, New
+inspection for the Viewer - which is the negative case a permission table alone would not
+catch.
+
+**Still missing, and in `docs/AUTH.md`:** no password reset, no lockout or rate limiting, no
+session expiry, no per-record ownership, and the API keeps its own two scopes rather than
+using these users.
+
 ## Privacy controls: a written policy, and blurring that leaves the road alone (2026-12-13)
 
 The audit's privacy item. Two halves, and only one of them was about code.

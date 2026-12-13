@@ -41,6 +41,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from app import (  # noqa: E402
+    auth,
     camera,
     model_card_page,
     analytics_page,
@@ -883,6 +884,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
                     latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
                     segment_id=segment_id, quality_report=quality_report, blur_faces=blur_faces,
                     gps_accuracy_m=gps_accuracy, gps_fixed_at=gps_fixed_at,
+                    created_by=auth.current_identity()["display_name"],
                 )
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")
@@ -1939,6 +1941,56 @@ def page_labelling() -> None:
 # sidebar and main
 # ---------------------------------------------------------------------------
 
+def identity_panel() -> dict:
+    """Who the application is acting as, and the sign-in form when accounts exist.
+
+    The mode is printed in the sidebar rather than only in the documentation, because a
+    person looking at a deployment has to be able to tell a secured installation from an
+    open demonstration at a glance.
+    """
+    mode = auth.mode()
+
+    if mode == "demo":
+        st.warning("Open demonstration: no accounts exist yet")
+        muted(
+            "This installation has no users, so it runs as a labelled demo identity that can inspect and read but "
+            "cannot reach the administrative pages. Create an administrator with "
+            "`python -m app.auth create --username admin --role Administrator` to turn access control on."
+        )
+        if auth.demo_read_only():
+            st.info("Read-only demonstration (`RIP_DEMO_READ_ONLY`): inspections are turned off.")
+        auth.set_current(auth.demo_identity())
+        return auth.demo_identity()
+
+    identity = st.session_state.get("identity")
+    if identity is None:
+        with st.form("sign-in", clear_on_submit=False):
+            st.markdown("#### Sign in")
+            username = st.text_input("Username", key="signin-user")
+            password = st.text_input("Password", type="password", key="signin-pass")
+            submitted = st.form_submit_button("Sign in", type="primary")
+        if submitted:
+            try:
+                signed_in = auth.authenticate(username, password)
+            except auth.AuthError as exc:
+                st.error(str(exc))
+            else:
+                st.session_state["identity"] = signed_in
+                auth.set_current(signed_in)
+                st.rerun()
+        auth.set_current(None)
+        return auth.current_identity()
+
+    auth.set_current(identity)
+    st.markdown(f"**{identity['display_name']}**")
+    st.caption(f"{identity['role']} · signed in as {identity['username']}")
+    if st.button("Sign out", key="sign-out"):
+        auth.sign_out()
+        st.session_state.pop("identity", None)
+        st.rerun()
+    return identity
+
+
 def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
     """Navigation, model settings and a short privacy note."""
     with st.sidebar:
@@ -1952,6 +2004,8 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         )
         _LANG["code"] = language
         st.markdown(i18n.direction_css(language), unsafe_allow_html=True)
+
+        identity = identity_panel()
 
         pages = [
             "Dashboard",
@@ -1978,6 +2032,12 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         pages.insert(len(pages) - 1, "Model card")
         pages.insert(len(pages) - 1, "Backup and sync")
         pages.insert(7, "Defect register")
+        # Only the pages this identity may open are offered. The gate is enforced again in
+        # main(), because a navigation list is a convenience and not an access control.
+        pages = auth.allowed_pages(pages, identity)
+        if not pages:
+            st.error("This account has no permission for any page. Ask an administrator to give it a role.")
+            pages = ["About"]
         page = st.radio(
             "Navigate",
             pages,
@@ -2027,7 +2087,14 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
 def main() -> None:
     """Create the database if needed and route to the chosen page."""
     database.init_db()
+    auth.init_auth()
     page, detector, status, conf, iou = sidebar()
+
+    allowed, reason = auth.check_page(page)
+    if not allowed:
+        page_header(page, "This page is not available to the current identity.")
+        notice(reason)
+        return
 
     if page == "Dashboard":
         page_dashboard(detector, status)
