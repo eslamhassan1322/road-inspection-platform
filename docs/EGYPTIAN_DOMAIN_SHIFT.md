@@ -172,11 +172,37 @@ Read that table the right way:
 
 ### Variants, reported separately
 
-| run | what it changes | crack AP@0.5 | pothole AP@0.5 | training time |
-| --- | --- | --- | --- | --- |
-| 1 | 640 px, natural class mix | 0.3904 | 0.5258 | 10.8 min (`egyptian_run1_640_base.json`) |
-| 2 | 640 px, every pothole image listed twice | see `eval/results/` | see `eval/results/` | pending |
-| 3 | 1024 px, natural class mix | see `eval/results/` | see `eval/results/` | pending |
+| run | what it changes | crack AP@0.5 | pothole AP@0.5 | crack AP@0.5:0.95 | pothole AP@0.5:0.95 | training time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 640 px, natural class mix | **0.3904** | 0.5258 | **0.1239** | **0.2180** | 10.8 min |
+| 2 | 640 px, every pothole image listed twice | 0.3218 | **0.5269** | 0.1258 | 0.2035 | 18.3 min |
+| 3 | 1024 px, natural class mix | 0.3077 | 0.5082 | 0.1086 | 0.2064 | 25.9 min |
+
+Files: `eval/results/egyptian_run1_640_base.json`, `egyptian_run2_640_pothole2.json`,
+`egyptian_run3_1024_base.json`.
+
+Neither variant beats run 1, and both are worth reading properly rather than as
+"two failed runs":
+
+**Run 2, pothole oversampling.** Every training image containing a pothole was
+listed twice, 1,093 images becoming 1,887 entries, 794 of the 1,093 containing a
+pothole. Pothole AP@0.5 moved from 0.5258 to 0.5269 - a difference of 0.001, which
+on 154 test boxes is noise - while crack AP@0.5 fell from 0.3904 to 0.3218 and
+pothole AP@0.5:0.95 fell from 0.2180 to 0.2035. So it bought nothing on the class
+it targeted and cost 7 points on the other class. That is what the class counts
+predicted: potholes are already the majority here (1,301 D40 against 1,257 D00 in
+the train split), so duplicating them pushes the balance further from parity, not
+towards it. The RDD2022 imbalance that made the idea reasonable (4,484 pothole
+boxes against 18,258 D00) does not exist in this data.
+
+**Run 3, 1024 px.** Crack AP@0.5 fell from 0.3904 to 0.3077 and pothole from 0.5258
+to 0.5082, with both AP@0.5:0.95 figures also lower. Training took 25.9 minutes
+against 10.8, about 2.4x. The reason is in the data, not the schedule: the export
+packs four frames into each 640x640 image, so each scene carries about 320 px of
+real detail. Training at 1024 upsamples that; it cannot recover detail the export
+discarded before the model ever saw it. Inference cost was not measured separately
+in this run, but input area at 1024 is 2.56x that of 640, so it would be slower on
+a phone as well as no more accurate.
 
 Run 2 tests an instruction that was written for RDD2022's imbalance and does not
 fit this data: potholes are the majority class here (1,635 boxes against 1,224
