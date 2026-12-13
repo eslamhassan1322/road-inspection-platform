@@ -35,7 +35,14 @@ Deviations from `configs/kaggle.yaml` that the run recorded for itself:
 
 ## Data it was trained on
 
-_Not measured yet: the file this section reads does not exist in this checkout._
+From the run's own dataset files, `runs/rdd2022_yolov8s_30ep/dataset_report.md` and `runs/rdd2022_yolov8s_30ep/class_distribution.json`:
+
+- 47,420 images were found and 38,385 carried an annotation file. An image with no annotation file is counted and left out, never given a label it did not have.
+- The split was 26,863 train / 5,761 val / 5,761 test, drawn by seed 42 at 0.15 validation and 0.15 test.
+- 10,705 boxes carrying a class name outside the four-class scheme were dropped, along with 1 empty or degenerate box, leaving 55,006 written. That is why the dataset the model saw is narrower than RDD2022 itself.
+- Boxes across the whole split: D00 26,016, D10 11,830, D20 10,616, D40 6,544.
+
+The full report the run wrote is committed at `runs/rdd2022_yolov8s_30ep/dataset_report.md`.
 
 ## Measured performance on the held-out RDD2022 split
 

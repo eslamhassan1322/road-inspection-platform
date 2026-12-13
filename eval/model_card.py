@@ -192,7 +192,53 @@ def build(
 
     add("## Data it was trained on")
     add("")
-    if dataset_report.is_file():
+    distribution = _read_json(run_dir / "class_distribution.json")
+    run_report = run_dir / "dataset_report.md"
+    if distribution or run_report.is_file():
+        verification = (distribution or {}).get("verification") or {}
+        images = (distribution or {}).get("images") or {}
+        conversion = (distribution or {}).get("box_conversion") or {}
+        boxes = (distribution or {}).get("boxes_per_class") or {}
+        add(
+            "From the run's own dataset files, `"
+            + _display(run_dir / "dataset_report.md")
+            + "` and `"
+            + _display(run_dir / "class_distribution.json")
+            + "`:"
+        )
+        add("")
+        if verification.get("images_found") is not None:
+            line = f"- {verification['images_found']:,} images were found"
+            if verification.get("images_usable") is not None:
+                line += f" and {verification['images_usable']:,} carried an annotation file"
+            line += ". An image with no annotation file is counted and left out, never given a label it did not have."
+            add(line)
+        if images.get("train") is not None:
+            add(
+                f"- The split was {images['train']:,} train / {images.get('val', 0):,} val / {images.get('test', 0):,} "
+                f"test, drawn by seed {(distribution or {}).get('seed')} at "
+                f"{(distribution or {}).get('val_fraction')} validation and "
+                f"{(distribution or {}).get('test_fraction')} test."
+            )
+        if conversion.get("unknown"):
+            line = f"- {conversion['unknown']:,} boxes carrying a class name outside the four-class scheme were dropped"
+            if conversion.get("dropped"):
+                line += f", along with {conversion['dropped']:,} empty or degenerate box"
+            line += (
+                f", leaving {conversion.get('written', 0):,} written. That is why the dataset the model saw is "
+                "narrower than RDD2022 itself."
+            )
+            add(line)
+        totals = {name: sum(split.get(name, 0) for split in boxes.values()) for name in ("D00", "D10", "D20", "D40")} if boxes else {}
+        if any(totals.values()):
+            add(
+                "- Boxes across the whole split: "
+                + ", ".join(f"{name} {count:,}" for name, count in totals.items())
+                + "."
+            )
+        add("")
+        add(f"The full report the run wrote is committed at `{_display(run_report)}`.")
+    elif dataset_report.is_file():
         add(f"From `{_display(dataset_report)}`:")
         add("")
         add(dataset_report.read_text(encoding="utf-8").strip())

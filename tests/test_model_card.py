@@ -19,6 +19,7 @@ def test_missing_sources_are_reported_as_not_measured():
         sweep_path=empty / "sweep.json",
         dataset_report=empty / "report.md",
         egyptian_path=empty / "egyptian.json",
+        run_dir=empty / "no_run",
     )
     assert card.count("Not measured") >= 4
     assert "## Limitations" in card
@@ -156,3 +157,42 @@ def test_per_class_f1_is_printed_when_the_run_reports_it():
     assert "| D40 | 0.5834 | 0.4149 | 0.4849 | 0.4578 | 0.1963 |" in card
     assert "| precision | 0.6182 |" in card
     assert "| recall | 0.5368 |" in card
+
+
+def test_the_dataset_section_reads_the_runs_own_dataset_files():
+    """The card must state the data it was trained on from the run's files, not leave a blank."""
+    folder = Path(tempfile.mkdtemp())
+    run = folder / "run"
+    run.mkdir()
+    (run / "class_distribution.json").write_text(
+        json.dumps(
+            {
+                "seed": 42,
+                "val_fraction": 0.15,
+                "test_fraction": 0.15,
+                "images": {"train": 26863, "val": 5761, "test": 5761},
+                "boxes_per_class": {
+                    "train": {"D00": 18258, "D10": 8248, "D20": 7508, "D40": 4484},
+                    "val": {"D00": 3983, "D10": 1780, "D20": 1531, "D40": 997},
+                    "test": {"D00": 3775, "D10": 1802, "D20": 1577, "D40": 1063},
+                },
+                "box_conversion": {"written": 55006, "dropped": 1, "unknown": 10705},
+                "verification": {"images_found": 47420, "images_usable": 38385},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run / "dataset_report.md").write_text("# Dataset report\n", encoding="utf-8")
+    card = build(
+        weights=None,
+        run_dir=run,
+        metrics_path=folder / "missing.json",
+        sweep_path=folder / "missing.json",
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+    )
+    assert "47,420 images were found" in card
+    assert "38,385 carried an annotation file" in card
+    assert "26,863 train / 5,761 val / 5,761 test" in card
+    assert "10,705 boxes carrying a class name outside the four-class scheme were dropped" in card
+    assert "D00 26,016, D10 11,830, D20 10,616, D40 6,544" in card
