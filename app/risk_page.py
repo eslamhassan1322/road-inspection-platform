@@ -20,8 +20,11 @@ _SHORT_REASON = {
     "the highest priority score": "highest priority",
     f"the count at or above {risk.PRIORITY_THRESHOLD:.0f}": f"count at or above {risk.PRIORITY_THRESHOLD:.0f}",
     "the open alerts": "open alerts",
-    "the name: every ranking number above is equal": "name: every number equal",
-    "last: nothing below it to separate": "last row",
+    "the name: every ranking number above is equal": "name: all equal",
+    "a lower highest priority score": "lower priority",
+    f"fewer records at or above {risk.PRIORITY_THRESHOLD:.0f}": f"fewer at or above {risk.PRIORITY_THRESHOLD:.0f}",
+    "fewer open alerts": "fewer alerts",
+    "the only segment": "only segment",
 }
 
 
@@ -78,7 +81,8 @@ def render() -> None:
                 "record": (item["top_record"] or {}).get("report_reference") or "none scored",
                 "severity": (item["top_record"] or {}).get("severity_level") or "-",
                 "priority": (item["top_record"] or {}).get("priority_score"),
-                "seen at": (item["top_record"] or {}).get("created_at") or "-",
+                # The timestamp is on the record itself; the column that needs the room is the one
+                # that states the rule, so the rule gets it.
                 "why it sits here": _short(item["decided_by"]),
             }
             for item in ranking

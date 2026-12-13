@@ -88,7 +88,8 @@ def test_a_tie_on_the_highest_score_is_broken_by_the_count_at_or_above_the_thres
     assert first["top_priority"] == ranking[1]["top_priority"] == 75.0
     assert first["at_or_above"] == 3 and ranking[1]["at_or_above"] == 1
     assert first["decided_by"] == f"the count at or above {risk.PRIORITY_THRESHOLD:.0f}"
-    assert ranking[1]["decided_by"] == "last: nothing below it to separate"
+    # The last row is described by the rule that put it below the row above, not by its position.
+    assert ranking[1]["decided_by"] == f"fewer records at or above {risk.PRIORITY_THRESHOLD:.0f}"
 
 
 def test_a_tie_on_score_and_count_is_broken_by_open_alerts(tmp_path):
@@ -125,7 +126,7 @@ def test_a_full_tie_is_broken_by_name_and_says_so(tmp_path):
     ranking = risk.ranked_segments(db_path=path)
     assert [item["label"] for item in ranking] == ["a segment", "b segment"]
     assert ranking[0]["decided_by"] == "the name: every ranking number above is equal"
-    assert ranking[1]["decided_by"] == "last: nothing below it to separate"
+    assert ranking[1]["decided_by"] == "the name: every ranking number above is equal"
     # The same data ranked twice gives the same order: nothing depends on dictionary order.
     assert [item["label"] for item in risk.ranked_segments(db_path=path)] == ["a segment", "b segment"]
 

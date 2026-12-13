@@ -46,14 +46,24 @@ RULE = (
 )
 
 
-def _decided_by(current: dict, below: dict | None) -> str:
-    """Which rule keeps this row above the one below it, named rather than implied.
+def _decided_by(current: dict, below: dict | None, above: dict | None = None) -> str:
+    """Which rule keeps this row where it is, named rather than implied.
 
     A tie that is settled by nothing but dictionary order is the failure this exists to
-    prevent, so the last rule is the name and the row says so in words.
+    prevent, so the last rule is the name and the row says so in words. The last row has
+    nothing below it, so it is described by the rule that put it below the row above: "last row"
+    would describe the table's shape instead of the rule the column exists to state.
     """
     if below is None:
-        return "last: nothing below it to separate"
+        if above is None:
+            return "the only segment"
+        if current["top_priority"] != above["top_priority"]:
+            return "a lower highest priority score"
+        if current["at_or_above"] != above["at_or_above"]:
+            return f"fewer records at or above {PRIORITY_THRESHOLD:.0f}"
+        if current["open_alerts"] != above["open_alerts"]:
+            return "fewer open alerts"
+        return "the name: every ranking number above is equal"
     if current["top_priority"] != below["top_priority"]:
         return "the highest priority score"
     if current["at_or_above"] != below["at_or_above"]:
@@ -151,7 +161,8 @@ def ranked_segments(db_path=None) -> list[dict]:
     for index, item in enumerate(ranked):
         item["rank"] = index + 1
         below = ranked[index + 1] if index + 1 < len(ranked) else None
-        item["decided_by"] = _decided_by(item, below)
+        above = ranked[index - 1] if index else None
+        item["decided_by"] = _decided_by(item, below, above)
     return ranked
 
 

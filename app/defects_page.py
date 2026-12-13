@@ -231,6 +231,11 @@ def render() -> None:
         "One row per defect, not per location text. A defect carries the coordinate of its first sighting, every "
         "inspection that recorded it, and a status history that is appended and never rewritten."
     )
+    st.caption(
+        "The register adds at most one defect per class per inspection. Two potholes of the same class in a single "
+        "frame therefore become one defect with one visit, not two defects: the record holds one coordinate for the "
+        "inspection, so the register has no way to tell the two apart."
+    )
     _counts_row()
     st.divider()
 
