@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 442 passed, 1 skipped
+## 1. Unit tests - 464 passed, 1 skipped
 
 ```
 python -m pytest tests -q
-442 passed, 1 skipped, 3 warnings in 14.8s
+464 passed, 1 skipped, 3 warnings in 16.1s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 442 passed, 1 skipped, 3 warnings, 14.8 s (count on main after the sync, privacy and along-road rounds; the skip needs an exported ONNX model) |
+| Unit tests | `python -m pytest tests -q` - 464 passed, 1 skipped, 3 warnings, 16.1 s (count on main after the sync, privacy and along-road rounds; the skip needs an exported ONNX model) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -168,6 +168,8 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 | Score levels, unit tests | 15 tests in `tests/test_rci_levels.py`: two exact pre-change scores are pinned (99.4 and 31.2) so the formula cannot drift, a frame score equals the road score over the same single record, coverage counts inspections/days/span/surveys, 1 photo and 2 inspections and 3-on-one-day all stay provisional, 3 on 2 days is a road score, a malformed timestamp does not invent a day, the three labels are distinct, and the teaching sentence contains no apology |
 | Along-road positioning, unit tests | 23 tests in `tests/test_along_road.py`: path length is the sum of the legs; a chord across a right-angled bend is `hypot(leg1, leg2)`, more than a fifth short; a fix on the first leg and one past the bend are placed by distance along; a fix off the road is refused rather than clamped; no coordinate, no accuracy, no geometry, no stated tolerance each refuse with their own reason; a stated tolerance widens what counts as on the road; the migration turns two-endpoint segments into two points, keeps and names the ones it cannot, and runs once; a saved record is placed and its coordinate never moves; the pass view orders by `along_m` and lists the unplaced records with their reasons |
+| Risk ranking, unit tests | 10 tests in `tests/test_risk.py`: the segment with the highest priority record ranks first; a tie on the highest score is broken by the count at or above 60 and the row says so; a tie on both is broken by open alerts; a resolved alert is not counted; a full tie is broken by name and says so, and ranking the same data twice gives the same order; an unscored record is not counted as zero; a segment with no record ranks last and reads `not scored`; the ranking PDF carries the caveat and the rows, and is written uncompressed so its text can be read back; a segment report lists its records most urgent first and names the unscored one; the threshold is a round ten the project already uses |
+| Risk ranking, in a browser | Signed in as administrator, opened the page: the caveat box at the top, `Segments, worst first` with rank 1 Southbound (`highest priority 100`, `2` at or above 60, `1` open alert, `791 m`) above rank 2 Northbound (`35`, `0`, `0`, `1067 m`), the evidence table naming `RIP-20261213-00007` and the rule that kept each row above the next, and one segment's records at `100` and `65` with `385.2 m` along. Screenshot inspected. Both PDFs rendered and read as pages: title, the caveat in a highlighted box first, the rule, the table, the generated line |
 | Along-road backfill | 4 tests: a record with no stored position is filled and marked `backfilled_at`, its coordinate is unchanged, and a second run has nothing to do; a record the projection refuses is left alone with its reason and no marker; the pass view shows the marker and no longer counts it as worked out on the fly. Run against the demo database: `considered 6, placed 1 (192.6 m along, 0.0 m off), skipped 1 with no segment, refused 4` with each refusal's distance |
 | The measured-length fact | 5 tests: the span between the first and last placed record over the segment length; unplaced records counted as gaps; one placed record measuring `0 m of 1000 m (one placed point)`; no geometry claiming no length; and the score and its coverage identical with and without positions, which is the guarantee that the fact cannot move the index. In a browser the index table shows `0 m of 1067 m (one placed point), 4 records not placed` beside `6 photos on 2 days`. Screenshot inspected |
 | Along-road positioning, a record saved before it existed | 2 tests: a record with no stored position is projected from its stored coordinate for the view and counted in `computed_now`, and its row is not rewritten; one that is genuinely off the road is listed unplaced with the distance (`222 m from the road, more than the 5 m the accuracies justify`) rather than a generic reason. In a browser, one seeded record with its position cleared appeared in the pass table at `192.6 m` with the caption `1 of those positions were worked out from the stored coordinate as this page loaded`. Screenshot inspected |

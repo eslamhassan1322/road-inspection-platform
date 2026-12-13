@@ -2,6 +2,31 @@
 
 Updated after every major stage. Newest entry first.
 
+## Risk ranking: which stretch comes first (2026-12-13)
+
+The audit's item 18 was In Progress because two pieces were missing: a ranking page and a
+safety-report export. Both exist now.
+
+`app/risk.py` orders segments by the highest `priority_score` already stored on their records,
+then by how many of those records sit at or above 60, then by open alerts, then by name. It
+computes no new score: every number it uses is printed, and each row names the record that
+justifies its position. A record with no stored priority counts as **unscored**, never as
+zero. Ties are the place a ranking quietly becomes arbitrary, so each row says which rule
+kept it above the next one, and a full tie says the name decided it.
+
+There is deliberately no defects-per-kilometre figure. Dividing by length would be a new
+formula, and it would let a 300 m segment outrank a 5 km one on arithmetic rather than
+evidence; length and measured length are printed beside the ranking as facts instead.
+
+The page carries the caveat in its own box above the first number, and the PDF carries it as
+the first thing on the page, because a report headed "priority" leaves the building and gets
+read as a safety judgement otherwise. `safety_report_pdf` writes the ranking or one segment,
+uncompressed so what it says can be read back in a test.
+
+**Verified.** 464 tests pass, 1 skipped (10 new in `tests/test_risk.py`, including the three
+tie cases). The page was driven in headless Chrome and inspected, and both PDFs were rendered
+and read as pages.
+
 ## One set of rules across three applications (2026-12-13)
 
 Section 8 asks for consistent severity, priority, condition-index and status rules across web,
