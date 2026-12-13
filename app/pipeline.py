@@ -23,7 +23,7 @@ from PIL import Image
 
 import json
 
-from app import database, quality, severity, versions, visualise
+from app import database, privacy, quality, severity, versions, visualise
 from app.inference import DamageDetector
 
 
@@ -63,6 +63,7 @@ def run_inspection(
     segment_id: int | None = None,
     created_by: str | None = None,
     quality_report: dict | None = None,
+    blur_faces: bool = False,
     db_path: Path | str | None = None,
 ) -> dict:
     """Detect, assess, draw and store one frame. Returns everything to display.
@@ -83,6 +84,11 @@ def run_inspection(
     already measured the photo. When it is omitted the measurement is made here, so
     a record can always say whether its own photo was blurred, dark or too small -
     a warning that used to live only on screen and vanished with the page.
+
+    ``blur_faces`` pixelates faces in the copies that are stored, and only in those:
+    detection runs on the photo as it was taken, so a blurred face can never change what
+    the model found. The record carries the outcome in ``privacy_json``, including the
+    case where the detector was unavailable and nothing was blurred.
     """
     if quality_report is None:
         quality_report = quality.assess(image)
@@ -129,6 +135,17 @@ def run_inspection(
     record.update(versions.stamp(detector.weights_path))
 
     original_bytes = annotated_bytes = None
+    privacy_report = None
+    if blur_faces:
+        # Only the stored copies are blurred. The detections above were made on the photo
+        # as it was taken, so blurring cannot change the result, and the annotated copy is
+        # blurred too: leaving an unblurred face in the picture that travels with the
+        # report would defeat the point.
+        stored_original, privacy_report = privacy.blur_faces(image)
+        stored_annotated, annotated_report = privacy.blur_faces(annotated)
+        privacy_report["annotated_faces"] = annotated_report["count"]
+        record["privacy_json"] = json.dumps(privacy_report, sort_keys=True)
+        image, annotated = stored_original, stored_annotated
     if keep_image:
         original_bytes = image_to_jpeg(image)
         annotated_bytes = image_to_jpeg(annotated)
@@ -158,6 +175,7 @@ def run_inspection(
         "annotated_jpeg": image_to_jpeg(annotated) if not keep_image else annotated_bytes,
         "kept_image": keep_image,
         "quality": quality_report,
+        "privacy": privacy_report,
         # The coordinate and everything known about it, so the result page can say how
         # good the fix is without querying the record again.
         "latitude": latitude,

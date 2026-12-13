@@ -13,6 +13,10 @@ data/app/
 *.pt
 *.pth
 *.onnx
+# ...except the face detector behind the privacy controls. It is not a training output:
+# it is a 232 KB third-party model the application needs at run time to blur faces, and
+# the licence and provenance are recorded beside it in app/models/README.md.
+!app/models/*.onnx
 *.engine
 runs/
 

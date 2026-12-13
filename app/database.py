@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS inspections (
     created_by       TEXT,
     quality_status   TEXT,
     quality_json     TEXT,
+    privacy_json     TEXT,
     record_uid       TEXT,
     gps_accuracy_m   REAL,
     gps_fixed_at     TEXT
@@ -414,6 +415,7 @@ _ADDED_COLUMNS = [
     ("created_by", "TEXT"),
     ("quality_status", "TEXT"),
     ("quality_json", "TEXT"),
+    ("privacy_json", "TEXT"),
     ("record_uid", "TEXT"),
     ("gps_accuracy_m", "REAL"),
     ("gps_fixed_at", "TEXT"),
@@ -616,8 +618,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, record_uid, gps_accuracy_m, gps_fixed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by, quality_status, quality_json, privacy_json, record_uid, gps_accuracy_m, gps_fixed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -655,6 +657,7 @@ def save_inspection(
                 record.get("created_by"),
                 record.get("quality_status"),
                 record.get("quality_json"),
+                record.get("privacy_json"),
                 record_uid,
                 record.get("gps_accuracy_m"),
                 record.get("gps_fixed_at"),

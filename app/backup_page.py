@@ -24,7 +24,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from app import backup, database, sync
+from app import backup, database, privacy, sync
 from app.config import DB_PATH
 
 
@@ -170,6 +170,30 @@ def render() -> None:
         if st.button("Remove older copies", key="backup-prune", disabled=len(copies) <= keep):
             removed = backup.prune(int(keep))
             st.success(f"Removed {len(removed)} old copy(ies).")
+
+    # -- stored photos -----------------------------------------------------
+    st.markdown("#### Stored photos and their lifetime")
+    policy = privacy.retention_policy()
+    plan = privacy.plan_image_retention()
+    photo_col, action_col = st.columns([1, 2])
+    with photo_col:
+        days = st.number_input(
+            "Delete photos older than (days)",
+            min_value=1,
+            max_value=3650,
+            value=int(policy["stored_photos_days"]),
+            step=30,
+            key="retention-days",
+        )
+    with action_col:
+        st.caption(
+            f"{plan['count']} stored photo(s) are older than {policy['stored_photos_days']} days. Deleting a photo keeps "
+            "its record: the classes, confidences, severity, position and time stay, and only the picture goes. "
+            "Backups are not touched, and an export you already made is yours. `docs/PRIVACY.md` is the written policy."
+        )
+        if st.button("Delete those photos", key="retention-apply", disabled=plan["count"] == 0):
+            result = privacy.apply_image_retention(int(days))
+            st.success(f"Deleted {result['deleted']} stored photo(s). Every record was kept.")
 
     st.divider()
 

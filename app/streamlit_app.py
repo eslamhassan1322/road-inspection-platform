@@ -51,6 +51,7 @@ from app import (  # noqa: E402
     labelling,
     labelling_page,
     map_page,
+    privacy,
     quality,
     alerts_page,
     backup_page,
@@ -836,6 +837,26 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
                 "include them."
             ),
         )
+        faces_available, faces_reason = privacy.face_detector_available()
+        blur_faces = st.checkbox(
+            tr("Blur faces in the stored copies"),
+            value=False,
+            disabled=not keep_image or not faces_available,
+            help=(
+                faces_reason
+                if not faces_available
+                else "Pixelates any face in the copies stored with this record. The detector runs at "
+                f"{privacy.FACE_SCORE_THRESHOLD}, measured so that it does not fire on road surface; detection itself "
+                "runs on the photo as it was taken, so blurring cannot change the result. Blurring is destructive: "
+                "if this photo is evidence, leave it off."
+            ),
+        )
+        if keep_image and faces_available and image is not None:
+            faces = privacy.detect_faces(image)
+            if faces["count"]:
+                muted(f"{faces['count']} face(s) found in this photo, at {privacy.FACE_SCORE_THRESHOLD} confidence.")
+            else:
+                muted("No face found in this photo at the detector's threshold, so there is nothing to blur.")
 
     road_type = road_type_input("inspect")
 
@@ -860,7 +881,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
                 result = run_inspection(
                     image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
                     latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
-                    segment_id=segment_id, quality_report=quality_report,
+                    segment_id=segment_id, quality_report=quality_report, blur_faces=blur_faces,
                     gps_accuracy_m=gps_accuracy, gps_fixed_at=gps_fixed_at,
                 )
             except ModelUnavailable as exc:
@@ -1739,12 +1760,21 @@ def page_about(detector: DamageDetector, status: dict) -> None:
         "follows the natural reading order, so tab order matches what is on screen."
     )
 
-    st.markdown("#### Privacy")
+    st.markdown("#### Privacy and retention")
     st.markdown(
-        "Uploaded images and videos are processed in memory. Nothing is written to disk except a compressed copy, and "
-        "only when the inspector ticks **Keep this image with the record** on the inspection page. The inspection "
-        "records themselves (categories, confidences, severity, location text) are stored in a local SQLite file so "
-        "that the history and the dashboard work after a restart."
+        "- Uploaded images and videos are processed in memory. A compressed copy is written to disk only when the "
+        "inspector ticks **Keep this image with the record**, which is off by default.\n"
+        "- **Face blurring** is optional per inspection. It pixelates faces in the copies that are stored and never "
+        "touches the rest of the frame: the detector runs at a threshold measured so that it does not fire on road "
+        "surface, and detection itself runs on the photo as it was taken, so blurring cannot change a result.\n"
+        "- **A stored photo has a 90-day life.** `python -m app.privacy retention --apply` deletes the photos past it "
+        "and keeps every record; the same action is on the Backup and sync page. It does not fire on its own.\n"
+        "- **Records have no expiry.** They are the inspection history, and a person deletes them.\n"
+        "- **Not implemented: licence plate blurring.** No plate detector exists in this environment and a heuristic "
+        "would blur lane markings and miss plates; the retention rule is what limits plate exposure.\n"
+        "- **Not protected: encryption at rest, and per-user access.** There are no logins yet, so the database is "
+        "protected by the filesystem and nothing more.\n\n"
+        "`docs/PRIVACY.md` is the written policy: what is stored, where, for how long, and what it does not protect."
     )
 
 
@@ -1781,11 +1811,21 @@ def page_camera(detector: DamageDetector, status: dict, conf: float, iou: float)
 
     location = st.text_input("Road location (optional)", key="camera_location", placeholder="e.g. Autostrad, Nasr City")
     keep_image = st.checkbox("Keep this image with the record", value=False, key="camera_keep")
+    faces_available, faces_reason = privacy.face_detector_available()
+    blur_faces = st.checkbox(
+        "Blur faces in the stored copies",
+        value=False,
+        key="camera_blur",
+        disabled=not keep_image or not faces_available,
+        help=faces_reason or "Pixelates any face in the copies stored with this record. Detection runs on the unblurred frame.",
+    )
 
     if st.button(tr("Inspect this frame"), type="primary", key="camera_run"):
         with st.spinner("Running the detector..."):
             try:
-                result = run_inspection(image, "camera_snapshot.jpg", location, keep_image, detector, conf, iou)
+                result = run_inspection(
+                    image, "camera_snapshot.jpg", location, keep_image, detector, conf, iou, blur_faces=blur_faces
+                )
             except ModelUnavailable as exc:
                 st.error(f"Inference could not run: {exc}")
                 return
