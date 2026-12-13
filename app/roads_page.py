@@ -14,7 +14,113 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import database, geo, severity
+from app import database, geo, progress, severity
+
+
+def _between_passes_section(segments: list[dict]) -> None:
+    """Two passes on one segment: what was seen twice, what is new, and what nobody looked at."""
+    st.markdown("### Between two passes")
+    st.caption(
+        "A pass is the records on one segment from one survey when they carry a survey id, and otherwise the records "
+        "from one day. The strip below is measured from placed positions only: a stretch with no placed record is a "
+        "gap, not a clean stretch, and nothing here fills one in."
+    )
+    if not segments:
+        st.info("No segment yet.")
+        return
+
+    labels = {row["id"]: f'{row["road_name"]} - {row["label"]}' for row in segments}
+    chosen = st.selectbox("Segment", list(labels), format_func=lambda key: labels[key], key="between-segment")
+    passes = progress.passes_for_segment(chosen)
+    if len(passes) < 2:
+        st.info(
+            f"This segment has {len(passes)} pass so far. Two passes are needed before anything can be said about "
+            "what changed between them."
+        )
+        return
+
+    options = {tuple(item["key"]): item["label"] for item in passes}
+    keys = list(options)
+    first_key = st.selectbox("First pass", keys, format_func=lambda key: options[key], key="between-first")
+    second_key = st.selectbox("Second pass", keys, index=len(keys) - 1, format_func=lambda key: options[key],
+                              key="between-second")
+    if first_key == second_key:
+        st.warning("Pick two different passes; comparing a pass with itself measures nothing.")
+        return
+
+    summary = progress.between_passes(chosen, first_key, second_key)
+    st.caption(
+        f"Grouped by {summary['first']['grouped_by']} and {summary['second']['grouped_by']}. "
+        f"{summary['length_m']:.0f} m of segment, {summary['covered_m']:.0f} m with a placed record on at least one "
+        f"pass, {summary['unmeasured_m']:.0f} m with none."
+    )
+
+    columns = st.columns(3)
+    columns[0].metric("Still open", len(summary["still_open"]))
+    columns[1].metric("New on the second pass", len(summary["new"]))
+    columns[2].metric("Not seen again", len(summary["not_seen_again"]))
+    st.caption(
+        "\"Not seen again\" is Potentially Repaired and nothing stronger. A repair is only reported as confirmed when "
+        "the register already holds one with its evidence."
+    )
+
+    _strip(summary["strip"], summary["length_m"])
+
+    for title, rows, note in (
+        ("Still open", summary["still_open"], "Seen on both passes."),
+        ("New on the second pass", summary["new"], "No visit from the first pass."),
+        (
+            "Not seen again",
+            summary["not_seen_again"],
+            "Seen on the first pass and not on the second. This is not a repair.",
+        ),
+    ):
+        st.markdown(f"##### {title} ({len(rows)})")
+        if not rows:
+            st.info(note + " Nothing in this list.")
+            continue
+        st.caption(note)
+        st.dataframe(
+            [
+                {
+                    "defect": row["defect_id"],
+                    "class": row["class_code"],
+                    "severity": row["severity_level"],
+                    "priority": row["priority_score"],
+                    "register status": row["status"],
+                    "reading": row.get("reading", "seen on both passes"),
+                }
+                for row in rows
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+
+
+def _strip(pieces: list[dict], length_m: float) -> None:
+    """Draw the segment as three states, each coloured and each labelled with its length."""
+    if not pieces or length_m <= 0:
+        return
+    colours = {"both": "#2e8b57", "first": "#e6b800", "neither": "#c0392b"}
+    bars = "".join(
+        f"<div title='{piece['label']}: {piece['from_m']:.0f} to {piece['to_m']:.0f} m' "
+        f"style='width:{piece['length_m'] / length_m * 100:.3f}%; background:{colours[piece['state']]}; "
+        "height:34px; display:inline-block; vertical-align:top;'></div>"
+        for piece in pieces
+    )
+    legend = "".join(
+        f"<span style='display:inline-block; margin-right:18px;'>"
+        f"<span style='display:inline-block; width:12px; height:12px; background:{colours[state]}; "
+        f"margin-right:6px;'></span>{progress.STATES[state]}: "
+        f"{sum(piece['length_m'] for piece in pieces if piece['state'] == state):.0f} m</span>"
+        for state in ("both", "first", "neither")
+    )
+    st.markdown(
+        f"<div style='border:1px solid #d6dee8; border-radius:6px; overflow:hidden; font-size:0;'>{bars}</div>"
+        f"<div style='font-size:0.85rem; margin-top:8px;'>{legend}</div>",
+        unsafe_allow_html=True,
+    )
+    st.caption("Left to right is the segment's own direction, from its first point to its last.")
 
 
 def render() -> None:
@@ -263,6 +369,9 @@ def render() -> None:
                 hide_index=True,
                 width="stretch",
             )
+
+    st.divider()
+    _between_passes_section(segments)
 
     st.divider()
     st.markdown("#### Roads")

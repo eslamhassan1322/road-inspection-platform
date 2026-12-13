@@ -71,7 +71,7 @@ def test_replace_removes_seeded_rows_and_keeps_real_ones(tmp_path):
     demo_seed.seed(path)
     real = _real_record(path)
     summary = demo_seed.seed(path, replace=True)
-    assert summary["removed_first"]["inspections"] == 3
+    assert summary["removed_first"]["inspections"] == 4
     with sqlite3.connect(path) as connection:
         remaining = connection.execute("SELECT id, seeded FROM inspections ORDER BY id").fetchall()
     assert real in [row[0] for row in remaining]
@@ -88,7 +88,7 @@ def test_it_refuses_a_different_seed_name_even_with_replace(tmp_path):
     assert "--force-other-seed" in str(error.value)
     # With the second explicit flag it goes ahead, and still only deletes seeded rows.
     summary = demo_seed.seed(path, replace=True, force_other_seed=True)
-    assert summary["removed_first"]["inspections"] == 3
+    assert summary["removed_first"]["inspections"] == 4
 
 
 def test_the_seeded_counts_say_how_many_rows_are_seeded(tmp_path):
@@ -96,5 +96,5 @@ def test_the_seeded_counts_say_how_many_rows_are_seeded(tmp_path):
     demo_seed.seed(path)
     _real_record(path)
     counts = database.seeded_counts(path)
-    assert counts["inspections"]["seeded"] == 3
-    assert counts["inspections"]["total"] == 4
+    assert counts["inspections"]["seeded"] == 4
+    assert counts["inspections"]["total"] == 5

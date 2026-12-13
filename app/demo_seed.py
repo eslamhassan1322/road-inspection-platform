@@ -95,6 +95,21 @@ def seed(db_path: Path | str, replace: bool = False, force_other_seed: bool = Fa
         [{"class_code": "D10", "confidence": 0.55, "x1": 30, "y1": 30, "x2": 90, "y2": 80, "area_ratio": 0.03}],
         db_path=db_path,
     )
+    # A first pass on the same segment on an earlier day, so the joined view has two passes to
+    # compare: one defect at the same place as the later pass (still open), one seen only then
+    # (not seen again), and a stretch at the far end that neither pass placed a record on.
+    first_pass = database.save_inspection(
+        {
+            "source_type": "image", "source_name": "northbound-early.jpg", "location": ROAD,
+            "severity_level": "Medium", "severity_score": 38.0,
+            "severity_reasons": ["seeded demo record"], "road_type": "arterial",
+            "segment_id": segments[0], "latitude": 30.0, "longitude": 31.004, "gps_accuracy_m": 5.0,
+            "created_at": _stamp(10, 3), "report_reference": "RIP-DEMO-0004",
+        },
+        [{"class_code": "D00", "confidence": 0.88, "x1": 10, "y1": 10, "x2": 70, "y2": 60, "area_ratio": 0.02},
+         {"class_code": "D10", "confidence": 0.61, "x1": 15, "y1": 15, "x2": 45, "y2": 40, "area_ratio": 0.01}],
+        db_path=db_path,
+    )
     other = database.save_inspection(
         {
             "source_type": "image", "source_name": "southbound-01.jpg", "location": ROAD,
@@ -118,21 +133,21 @@ def seed(db_path: Path | str, replace: bool = False, force_other_seed: bool = Fa
     written = {
         "roads": [road_id],
         "segments": segments,
-        "inspections": [placed, unplaced, other],
+        "inspections": [placed, unplaced, other, first_pass],
         "alerts": [alert_id],
     }
     with database.connect(db_path) as connection:
         for table, ids in (
             ("roads", [road_id]),
             ("road_segments", segments),
-            ("inspections", [placed, unplaced, other]),
+            ("inspections", [placed, unplaced, other, first_pass]),
             ("alerts", [alert_id]),
         ):
             marks = ",".join("?" for _ in ids)
             connection.execute(f"UPDATE {table} SET seeded = ? WHERE id IN ({marks})", [SEED_NAME, *ids])
         connection.execute(
-            "UPDATE detections SET seeded = ? WHERE inspection_id IN (?, ?, ?)",
-            (SEED_NAME, placed, unplaced, other),
+            "UPDATE detections SET seeded = ? WHERE inspection_id IN (?, ?, ?, ?)",
+            (SEED_NAME, placed, unplaced, other, first_pass),
         )
 
     return {

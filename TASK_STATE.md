@@ -2,6 +2,42 @@
 
 Updated after every major stage. Newest entry first.
 
+## Between two passes: what changed, and what nobody looked at (2026-12-13)
+
+The pass view says what one pass found and where. `app/progress.py` answers the question the
+along-road work exists for: two passes on one segment, what is still open, what is new, and which
+stretches were never looked at.
+
+A **pass** is the records on one segment from one survey when they carry a survey id, and otherwise
+the records from one day. The page prints which grouping it used, so the reader is never guessing
+which records were driven together.
+
+The three lists reuse the defect register rather than inventing a second matching rule: **still
+open** is a defect with a visit from both passes, **new** has a visit only from the second, and
+**not seen again** has a visit only from the first. Not seen again is labelled **Potentially
+Repaired: not seen again, which is not a repair**, and a confirmed repair is reported as confirmed
+only because the register already holds one with its evidence. A test asserts the word "fixed"
+never appears in that reading.
+
+The **strip** has three states, each with its own colour and its length printed: covered on both
+passes, covered on the first pass only, and no placed record on either. Coverage is the width a
+record's own accuracy plus the segment's stated tolerance justify, around each placed record - not
+the distance between records. Two records 400 m apart therefore leave a gap between them, which is
+what they should leave, and a test pins that a mid-gap position reads as a gap rather than being
+snapped to a neighbour. Nothing interpolates.
+
+**Verified.** 503 tests pass, 1 skipped (9 new in `tests/test_progress.py`: grouping by survey and
+by day, a defect on both passes, one only on the second, one only on the first with its reading,
+two sightings beyond the combined accuracies staying two defects, the three-state strip summing to
+the segment length, a mid-gap position reading as a gap, the window rule, and refusing to compare a
+pass with itself). Read in a browser on the seeded data: `Grouped by day and day. 791 m of
+segment, 26 m with a placed record on at least one pass, 765 m with none`, with 1 still open, 2 new
+and 1 not seen again, and the strip's legend printing `covered on both passes: 26 m` and `no placed
+record on either: 765 m`.
+
+The demo seed gained a second, earlier pass on the northbound segment so this view has something
+real to show: one defect seen on both passes, one seen only on the first, two new.
+
 ## Privacy coverage: every surface a photo reaches (2026-12-13)
 
 The 90-day photo window was true of one surface and described as if it were true of the system.
