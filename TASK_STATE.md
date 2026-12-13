@@ -2,6 +2,22 @@
 
 Updated after every major stage. Newest entry first.
 
+## Demo data in the local database
+
+`data/app/inspections.db` is gitignored and is what the screenshots are taken against. Some of
+its rows were seeded rather than produced by an inspection, and the seeded ones say so:
+
+* records 7 and 8 on the southbound segment carry `source_name` "southbound.jpg" and the
+  severity reason "seeded for the ranking page". They share one coordinate on purpose, which is
+  why both project to 385.2 m along the segment; three distinct fixes on the same segment give
+  96.3 m, 385.2 m and 742.1 m, so the projection separates them;
+* the priorities on the older records were not typed in: they were computed with
+  `app.severity.priority` from each record's own severity score and road type, the same rule the
+  application applies at save.
+
+Nothing here reaches the repository. If a database is ever shipped, these rows have to be
+labelled inside the file, not only in this note.
+
 ## Risk ranking: which stretch comes first (2026-12-13)
 
 The audit's item 18 was In Progress because two pieces were missing: a ranking page and a
