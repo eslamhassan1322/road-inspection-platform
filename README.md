@@ -24,7 +24,7 @@ log line or a coordinate. Where something was not measured, the documents say
 
 | Folder | What it does |
 | --- | --- |
-| `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing. Plus the Kaggle notebook. |
+| `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing, plus the Egyptian export and its dataset card. Plus the Kaggle notebook. |
 | `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
 | `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
 | `api/` | The REST API: FastAPI over the same inference, severity, storage and report code the web app uses. Key-based access, a `/docs` page, and tests. See [docs/API.md](docs/API.md). |
@@ -67,6 +67,19 @@ That prints what it found, converts the boxes, splits each country into
 train/val/test with a fixed seed, and writes `data/yolo/data.yaml`,
 `class_distribution.json` and `dataset_report.md`. It also works as a Kaggle
 notebook: `data/rdd2022_to_yolo.ipynb`.
+
+**1b. Egyptian test set** (optional, 204 MB). RDD2022 is dominated by Japanese
+imagery, so a second set of Egyptian roads is what tells you whether the model
+works here. Download it, then build the four-class export:
+
+```bash
+bash scripts/download_egyptian_dataset.sh
+python data/prepare_egyptian_yolo.py --zip data/raw/egyptian/RDD.v8i.yolov8.zip --out data/egypt_yolo
+```
+
+`data/EGYPTIAN_DATASET.md` is the dataset card: source, licence and the licence
+conflict in the source, counts, the class mapping, and why the split is by video
+and not at random.
 
 **2. Train** (needs a GPU; a free Kaggle T4 is enough):
 
