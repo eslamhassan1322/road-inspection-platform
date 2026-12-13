@@ -220,6 +220,10 @@ def render() -> None:
                     {
                         "at (m)": row["along_m"],
                         "off the line (m)": row["offset_m"],
+                        "position": (
+                            f"backfilled {(row.get('backfilled_at') or '')[:10]}"
+                            if row.get("backfilled_at") else "recorded at save"
+                        ),
                         "record": row["report_reference"],
                         "severity": row["severity_level"],
                         "seen at": row["created_at"],
@@ -232,11 +236,18 @@ def render() -> None:
         else:
             st.info("No record is placed on this segment yet.")
         if summary["computed_now"]:
-            st.caption(
-                f"{summary['computed_now']} of those positions were worked out from the stored coordinate as this "
-                "page loaded: those records were saved before along-road placement existed and carry no stored "
-                "position of their own."
-            )
+            worked_out = summary["computed_now"]
+            if worked_out == 1:
+                st.caption(
+                    "1 of those positions was worked out from the stored coordinate as this page loaded: that "
+                    "record was saved before along-road placement existed and carries no stored position of its own."
+                )
+            else:
+                st.caption(
+                    f"{worked_out} of those positions were worked out from the stored coordinate as this page "
+                    "loaded: those records were saved before along-road placement existed and carry no stored "
+                    "position of their own."
+                )
         if summary["unplaced"]:
             st.markdown(f"##### Not placed ({len(summary['unplaced'])})")
             st.dataframe(

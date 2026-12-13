@@ -110,6 +110,10 @@ def render() -> None:
 
     scored.sort(key=lambda item: item["result"]["score"])
 
+    # Length measured is shown beside the inspection count and deliberately kept out of the
+    # score: see rci.measured_length.
+    segment_lengths = database.segment_lengths()
+
     # The ranking mixes every road, so it mixes every version that produced a record. If
     # there is more than one, the ranking compares models as well as roads and the page has
     # to say so before anybody reads the order as a difference between roads.
@@ -174,6 +178,7 @@ def render() -> None:
                 "band": item["result"]["band"],
                 "score type": item["result"]["label"],
                 "evidence": item["result"]["coverage"]["headline"],
+                "length measured": rci.measured_length(item["road"]["inspections"], segment_lengths)["headline"],
                 "inspections": item["result"]["inspections"],
                 "mean weighted defects": item["result"]["mean_weighted_load"],
                 "mean covered share": item["result"]["mean_area_share"],
@@ -184,6 +189,14 @@ def render() -> None:
         ],
         width="stretch",
         hide_index=True,
+    )
+
+    st.caption(
+        "Length measured is an added fact, not part of the index. It is the stretch between the first and the last "
+        "placed record on each segment of that road, over the segment's own length, with records that could not be "
+        "placed counted as gaps. One placed record is a point, not a stretch, so it measures 0 m however long the "
+        "segment is. A road looked at over 40 m and a road looked at over 4 km are scored by the same arithmetic, so "
+        "this column says how much of the road the evidence covers and never moves the number."
     )
 
     _levels_section(roads)

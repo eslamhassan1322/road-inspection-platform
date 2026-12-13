@@ -437,6 +437,7 @@ _ADDED_COLUMNS = [
     ("road_type", "TEXT"),
     ("priority_score", "REAL"),
     ("location_key", "TEXT"),
+    ("backfilled_at", "TEXT"),
     ("linked_inspection_id", "INTEGER"),
     ("status", "TEXT NOT NULL DEFAULT 'open'"),
     ("resolved_at", "TEXT"),
@@ -645,6 +646,64 @@ def add_segment_points(
     return len(clean)
 
 
+def segment_lengths(db_path: Path | str | None = None) -> dict[int, float]:
+    """Each segment's length in metres, from its own points. Absent when it has no geometry.
+
+    The same points the projection walks, so a length and a distance along it cannot disagree.
+    """
+    with connect(db_path) as connection:
+        rows = connection.execute("SELECT id FROM road_segments ORDER BY id").fetchall()
+        lengths: dict[int, float] = {}
+        for row in rows:
+            points = _segment_points(connection, int(row["id"]))
+            if len(points) >= 2:
+                lengths[int(row["id"])] = round(geo.path_length_m(points), 1)
+        return lengths
+
+
+def backfill_along_positions(db_path: Path | str | None = None, when: str | None = None) -> dict:
+    """Give records saved before along-road placement a position, and say that it was worked out.
+
+    A position computed months after the photo was taken is not the same claim as one recorded
+    when it was taken, so every row this fills carries ``backfilled_at``: the pass view can then
+    tell a placed record from a recomputed one. Rows the projection refuses are left alone and
+    reported with their reasons. No coordinate is moved and nothing is guessed.
+    """
+    stamp = when or _now()
+    placed: list[dict] = []
+    refused: list[dict] = []
+    skipped = 0
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT id, segment_id, latitude, longitude, gps_accuracy_m, report_reference "
+            "FROM inspections WHERE along_m IS NULL ORDER BY id"
+        ).fetchall()
+        for row in rows:
+            if row["segment_id"] is None:
+                skipped += 1
+                continue
+            points = _segment_points(connection, int(row["segment_id"]))
+            segment = connection.execute(
+                "SELECT tolerance_m FROM road_segments WHERE id = ?", (int(row["segment_id"]),)
+            ).fetchone()
+            answer = geo.project_onto_path(
+                row["latitude"], row["longitude"], row["gps_accuracy_m"], points,
+                segment["tolerance_m"] if segment is not None else None,
+            )
+            if answer["placed"]:
+                connection.execute(
+                    "UPDATE inspections SET along_m = ?, offset_m = ?, backfilled_at = ? WHERE id = ?",
+                    (answer["along_m"], answer["offset_m"], stamp, int(row["id"])),
+                )
+                placed.append({"id": int(row["id"]), "record": row["report_reference"],
+                               "along_m": answer["along_m"], "offset_m": answer["offset_m"]})
+            else:
+                refused.append({"id": int(row["id"]), "record": row["report_reference"],
+                                "reason": answer["reason"]})
+    return {"when": stamp, "considered": len(rows), "placed": placed, "refused": refused,
+            "skipped_no_segment": skipped}
+
+
 def segment_pass(segment_id: int, db_path: Path | str | None = None) -> dict:
     """One segment's records in along-road order, and the ones that could not be placed.
 
@@ -662,7 +721,7 @@ def segment_pass(segment_id: int, db_path: Path | str | None = None) -> dict:
         points = _segment_points(connection, int(segment_id))
         rows = connection.execute(
             "SELECT id, report_reference, created_at, severity_level, severity_score, along_m, offset_m, "
-                   "latitude, longitude, gps_accuracy_m, detection_count "
+                   "latitude, longitude, gps_accuracy_m, detection_count, backfilled_at "
             "FROM inspections WHERE segment_id = ? ORDER BY (along_m IS NULL), along_m, created_at",
             (int(segment_id),),
         ).fetchall()
@@ -1815,7 +1874,8 @@ def road_profiles(db_path: Path | str | None = None) -> list[dict]:
     with connect(db_path) as connection:
         inspections = connection.execute(
             """
-            SELECT id, location_key, location, severity_score, detection_count, created_at, survey_id
+            SELECT id, location_key, location, severity_score, detection_count, created_at, survey_id,
+                   segment_id, along_m
             FROM inspections
             ORDER BY id
             """
@@ -1851,6 +1911,8 @@ def road_profiles(db_path: Path | str | None = None) -> list[dict]:
                 "created_at": row["created_at"],
                 "detection_count": int(row["detection_count"] or 0),
                 "survey_id": row["survey_id"],
+                "segment_id": row["segment_id"],
+                "along_m": row["along_m"],
             }
         )
     return sorted(roads.values(), key=lambda road: road["location_key"])

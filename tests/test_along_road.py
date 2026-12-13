@@ -13,7 +13,7 @@ import sqlite3
 
 import pytest
 
-from app import database, geo
+from app import database, geo, rci
 
 # A path that bends: 0.01 degrees of longitude east (963 m at this latitude), then 0.005
 # degrees north (556 m). Two legs, so a chord would give a different answer than the path.
@@ -361,3 +361,99 @@ def test_a_record_saved_before_placement_that_is_off_the_road_says_how_far(tmp_p
     assert [row["id"] for row in summary["unplaced"]] == [far]
     assert "m from the road" in summary["unplaced"][0]["reason"]
     assert summary["computed_now"] == 0
+
+
+# -- the backfill, and the length fact --------------------------------------
+
+
+def test_a_backfill_marks_what_it_worked_out(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    road_id = database.create_road("Ring Road", db_path=path)
+    segment_id = database.create_segment(road_id, "km 1-2", db_path=path)
+    database.add_segment_points(segment_id, [(30.0, 31.0), (30.0, 31.01)], db_path=path)
+    database.set_segment_tolerance(segment_id, 0.0, db_path=path)
+    old = _forget_position(path, record(path, segment_id, 30.0, 31.004, 5.0))
+    result = database.backfill_along_positions(path, when="2026-12-13T05:00:00+00:00")
+    assert [row["id"] for row in result["placed"]] == [old]
+    stored = database.get_inspection(old, db_path=path)
+    assert stored["along_m"] is not None and stored["offset_m"] is not None
+    assert stored["backfilled_at"] == "2026-12-13T05:00:00+00:00"
+    # The coordinate is untouched: the position was worked out, the fix was not moved.
+    assert stored["latitude"] == 30.0 and stored["longitude"] == 31.004
+    # A second run has nothing left to do.
+    again = database.backfill_along_positions(path)
+    assert again["considered"] == 0 and again["placed"] == []
+
+
+def test_a_backfill_leaves_a_record_it_cannot_place_alone(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    road_id = database.create_road("Ring Road", db_path=path)
+    segment_id = database.create_segment(road_id, "km 1-2", db_path=path)
+    database.add_segment_points(segment_id, [(30.0, 31.0), (30.0, 31.01)], db_path=path)
+    database.set_segment_tolerance(segment_id, 0.0, db_path=path)
+    far = _forget_position(path, record(path, segment_id, 30.0, 31.05, 5.0))
+    result = database.backfill_along_positions(path)
+    assert result["placed"] == []
+    assert [row["id"] for row in result["refused"]] == [far]
+    assert "m from the road" in result["refused"][0]["reason"]
+    stored = database.get_inspection(far, db_path=path)
+    assert stored["along_m"] is None and stored["backfilled_at"] is None
+
+
+def test_a_backfilled_position_says_so_in_the_pass_view(tmp_path):
+    path = tmp_path / "db.db"
+    database.init_db(path)
+    road_id = database.create_road("Ring Road", db_path=path)
+    segment_id = database.create_segment(road_id, "km 1-2", db_path=path)
+    database.add_segment_points(segment_id, [(30.0, 31.0), (30.0, 31.01)], db_path=path)
+    database.set_segment_tolerance(segment_id, 0.0, db_path=path)
+    _forget_position(path, record(path, segment_id, 30.0, 31.004, 5.0))
+    database.backfill_along_positions(path, when="2026-12-13T05:00:00+00:00")
+    summary = database.segment_pass(segment_id, db_path=path)
+    assert summary["computed_now"] == 0
+    assert summary["placed"][0]["backfilled_at"] == "2026-12-13T05:00:00+00:00"
+
+
+def _inspections(segment_id, positions):
+    return [{"segment_id": segment_id, "along_m": along} for along in positions]
+
+
+def test_measured_length_is_the_span_between_the_first_and_last_placed_record():
+    measured = rci.measured_length(_inspections(1, [100.0, 700.0]), {1: 1000.0})
+    assert measured["span_m"] == 600.0 and measured["length_m"] == 1000.0
+    assert measured["headline"].startswith("600 m of 1000 m")
+    assert "60%" in measured["headline"]
+
+
+def test_measured_length_counts_unplaced_records_as_gaps():
+    inspections = _inspections(1, [100.0, 700.0]) + [{"segment_id": 1, "along_m": None}]
+    measured = rci.measured_length(inspections, {1: 1000.0})
+    assert measured["unplaced"] == 1
+    assert measured["headline"].endswith("1 record not placed")
+
+
+def test_one_placed_record_is_a_point_not_a_stretch():
+    measured = rci.measured_length(_inspections(1, [400.0]), {1: 1000.0})
+    assert measured["span_m"] == 0.0
+    assert measured["headline"] == "0 m of 1000 m (one placed point)"
+
+
+def test_no_geometry_means_no_length_claimed():
+    assert rci.measured_length([], {})["headline"] == "no placed record, so no length is measured"
+    measured = rci.measured_length(_inspections(1, [10.0, 20.0]), {})
+    assert "no length is measured" in measured["headline"]
+
+
+def test_the_length_fact_does_not_move_the_score():
+    inspections = [
+        {"id": 1, "class_counts": {"D00": 2}, "area_share": 0.02, "severity_score": 40.0,
+         "created_at": "2026-12-01T10:00:00+00:00", "detection_count": 2, "survey_id": None},
+        {"id": 2, "class_counts": {"D10": 1}, "area_share": 0.01, "severity_score": 55.0,
+         "created_at": "2026-12-03T10:00:00+00:00", "detection_count": 1, "survey_id": None},
+    ]
+    plain = rci.score_road(inspections)
+    with_positions = rci.score_road([{**item, "segment_id": 1, "along_m": 100.0 * index} for index, item in enumerate(inspections)])
+    assert plain["score"] == with_positions["score"]
+    assert plain["coverage"] == with_positions["coverage"]

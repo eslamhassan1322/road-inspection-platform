@@ -148,6 +148,62 @@ def coverage(inspections: list[dict]) -> dict:
     }
 
 
+def measured_length(inspections: list[dict], segment_lengths: dict[int, float]) -> dict:
+    """How much of a road the placed records span, and what that number is not.
+
+    A record is a point, so what can be measured is the stretch between the first and the
+    last placed record on each segment of the road, over that segment's length. Records the
+    projection refused are counted as gaps.
+
+    This is an added fact beside the inspection count and never enters the index. A road
+    measured over 40 m and a road measured over 4 km are scored by the same arithmetic, and
+    letting length into the score would quietly turn a short look at a road into a better
+    number for it.
+    """
+    placed = 0
+    unplaced = 0
+    by_segment: dict[int, list[float]] = {}
+    for item in inspections:
+        if item.get("segment_id") is None:
+            continue
+        if item.get("along_m") is None:
+            unplaced += 1
+            continue
+        placed += 1
+        by_segment.setdefault(int(item["segment_id"]), []).append(float(item["along_m"]))
+
+    span = 0.0
+    length = 0.0
+    for segment_id, positions in by_segment.items():
+        segment_length = segment_lengths.get(segment_id)
+        if segment_length is None:
+            continue
+        length += segment_length
+        span += max(0.0, min(max(positions) - min(positions), segment_length))
+
+    if placed == 0:
+        headline = "no placed record, so no length is measured"
+    elif length <= 0:
+        headline = f"{placed} placed record(s) on no segment with a length, so no length is measured"
+    elif placed == 1:
+        # One record is a point, so the stretch it covers is zero metres. The caption says why;
+        # the column stays a number so it can be read next to the inspection count.
+        headline = f"0 m of {length:.0f} m (one placed point)"
+    else:
+        share = span / length * 100
+        headline = f"{span:.0f} m of {length:.0f} m ({share:.0f}%)"
+    if unplaced:
+        record_word = "record" if unplaced == 1 else "records"
+        headline += f", {unplaced} {record_word} not placed"
+    return {
+        "placed": placed,
+        "unplaced": unplaced,
+        "span_m": round(span, 1),
+        "length_m": round(length, 1),
+        "headline": headline,
+    }
+
+
 def frame_score(inspection: dict) -> dict:
     """The index for one photo. Not a road score, and labelled as such."""
     result = score_road([inspection])
