@@ -45,6 +45,17 @@ Per group, on the 139 Egyptian test images:
 | crack (union) | 172 | 1,740 | 0.0748 | 0.0256 | 0.500 | 0.058 | 0.104 | 0.158 @ 0.05 |
 | pothole (D40) | 154 | 1,102 | 0.0369 | 0.0129 | 0.333 | 0.026 | 0.048 | 0.103 @ 0.05 |
 
+The same scorer over **every** Egyptian image (1,349 images, 3,131 boxes, including
+the ones the fine-tune would later train on) gives the same picture, which rules
+out the held-out split being an unlucky sample:
+
+| group | GT boxes | predictions | AP@0.5 | AP@0.5:0.95 | P @0.25 | R @0.25 | median TP confidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| crack (union) | 1,542 | 19,695 | 0.0579 | 0.0192 | 0.344 | 0.049 | 0.019 |
+| pothole (D40) | 1,589 | 19,126 | 0.0580 | 0.0192 | 0.321 | 0.064 | 0.020 |
+
+Source: `eval/results/egyptian_transfer_all.json`.
+
 ### How confident the model was when it was right
 
 | group | matched true positives | median confidence | p90 | p99 | max |
