@@ -18,3 +18,9 @@ reportlab>=3.6          # PDF reports
 
 # Development only, not needed to run the application:
 # pytest>=8.0
+
+# REST API (api/). The API serves the same model as the application; it is an
+# extra surface, not a replacement, so these are the only packages it adds.
+fastapi>=0.110          # the API framework and its generated /docs page
+uvicorn>=0.27           # the server: uvicorn --factory api.main:create_app
+python-multipart>=0.0.9 # parses the image upload in a multipart form

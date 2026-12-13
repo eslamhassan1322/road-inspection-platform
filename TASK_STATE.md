@@ -2,6 +2,57 @@
 
 Updated after every major stage. Newest entry first.
 
+## REST API, and a backup before any schema change (2026-12-13)
+
+Two things landed together, because the second protects the first.
+
+**The API.** `api/` is a FastAPI application over the same engine the pages use.
+`POST /api/v1/analyze` runs the trained checkpoint on an uploaded image and stores
+the inspection; the read endpoints list and fetch records, serve the stored JPEGs,
+build the same JSON, CSV and PDF reports the web app builds, and return the
+dashboard aggregates, the open-defect register and surveys. Access is a set of API
+keys with `read` and `write` scopes, and the key's label is written into
+`created_by` on every record it creates. With no key configured the API refuses to
+start unless `RIP_ALLOW_ANONYMOUS=1` is set on purpose. Generated documentation is
+at `/docs`. Details and the honest limits are in `docs/API.md`.
+
+There are still **no user accounts and no roles**. That is the audit's main
+objection to a write API, and the answer here is attribution plus scopes, not a
+permission model that does not exist.
+
+**The extraction.** `run_inspection` and `image_to_jpeg` moved out of
+`app/streamlit_app.py` into `app/pipeline.py`. The page calls `main()` as soon as
+it is imported, so nothing else could reuse that path without starting a Streamlit
+session - and a second copy of it would have been the start of two engines that
+disagree. The page now imports the function back; a test reads the page's source
+and fails if it ever defines its own copy again.
+
+**The backup.** `app/backup.py` takes a dated copy with SQLite's own online backup
+API (never a file copy of an open database), opens the copy and counts its rows
+before trusting it, and keeps the file it replaces when a restore happens.
+`database.init_db` now writes one automatically before an additive schema change
+touches an existing database, and never for a fresh one. CLI:
+`python -m app.backup list | verify | restore | prune`.
+
+Schema change: one additive column, `inspections.created_by`. No existing row
+changes meaning and nothing is dropped.
+
+Measured here, on this machine (Linux, CPU only, no GPU):
+
+* `python -m pytest tests -q` - **151 passed**, 3 warnings, about 6 s (was 106).
+* Live server check, `uvicorn --factory api.main:create_app`: `/health` ok,
+  `/docs` 200, `/api/v1/model` reported `best.pt@288b620a`, sha256 `288b620ae443...`,
+  classes D00/D10/D20/D40, and the committed metrics (0.5682 / 0.2838).
+* One real photo through HTTP (1920x1440, Wikimedia pothole image): 1 detection,
+  D40 at 0.338, severity Low 23.0, priority 34.5 on `highway`, record stored with
+  `created_by: inspector`, PDF report 3,413 bytes starting `%PDF-1.4`. About 1.2 s
+  for the request once the model was warm.
+* No key on a read endpoint: `401`.
+
+Not tested: Windows, a real deployment behind a proxy, concurrent writers, and any
+multi-user behaviour - there are no users. The API has no rate limiting and no
+CORS.
+
 ## Desktop app runs the trained weights (2026-12-12)
 
 The Windows live-camera application was written before training finished, and it
@@ -171,7 +222,9 @@ exists for it.
 | 1 | Human-in-the-loop review | Tested | Review page with confirm / reject / correct class / adjust box / note / approve record / confirm repair; append-only audit trail; `tests/test_reviews.py` |
 | 1 | Egyptian experiments A and B | In Progress | Labelling and Egyptian evaluation exist; the experiments do not |
 | 1 | Risk alerts | Tested | Register, four statuses, append-only history, `tests/test_alerts.py` |
-| 1 | Uncertainty, video tracking, backup/sync | Not Started | - |
+| 2 | Backup and restore | Tested | `tests/test_backup.py`: verified copy, restore that keeps the file it replaces, prune, and an automatic pre-migration copy proven on an old-shaped database |
+| 2 | REST API | Tested | `tests/test_api.py`: auth and scopes, fail-closed config, upload limits, coordinate rules, stored record and attribution, three report formats, empty-database reads; plus a live uvicorn run recorded above |
+| 1 | Uncertainty, video tracking, offline sync | Not Started | - |
 
 ## Stage log
 

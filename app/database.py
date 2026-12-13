@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS inspections (
     model_version    TEXT,
     dataset_version  TEXT,
     checkpoint_id    TEXT,
-    segment_id       INTEGER
+    segment_id       INTEGER,
+    created_by       TEXT
 );
 
 -- A road is a named, durable identity for a stretch of carriageway. Inspections
@@ -237,6 +238,7 @@ _ADDED_COLUMNS = [
     ("dataset_version", "TEXT"),
     ("checkpoint_id", "TEXT"),
     ("segment_id", "INTEGER"),
+    ("created_by", "TEXT"),
 ]
 
 
@@ -263,9 +265,18 @@ def connect(db_path: Path | str | None = None):
 
 def init_db(db_path: Path | str | None = None) -> None:
     """Create the tables if they are not there yet. Safe to call on every run."""
+    path = Path(db_path) if db_path else DB_PATH
     with connect(db_path) as connection:
         connection.executescript(SCHEMA)
         existing = {row["name"] for row in connection.execute("PRAGMA table_info(inspections)")}
+        pending = [(column, column_type) for column, column_type in _ADDED_COLUMNS if column not in existing]
+        if pending and path.is_file():
+            # An older database is about to change shape. The rows are the only
+            # thing here that cannot be rebuilt, so a dated copy is written first.
+            # A fresh database has no pending columns, so nothing is copied then.
+            from app.backup import backup_database
+
+            backup_database(path, label="pre-migration")
         for column, column_type in _ADDED_COLUMNS:
             if column not in existing:
                 connection.execute(f"ALTER TABLE inspections ADD COLUMN {column} {column_type}")
@@ -294,8 +305,8 @@ def save_inspection(
                 detection_count, severity_level, severity_score, severity_reasons,
                 recommendation, report_reference, road_type, priority_score, location_key,
                 linked_inspection_id, survey_id, survey_position, latitude, longitude, gps_source, district,
-                app_version, model_version, dataset_version, checkpoint_id, segment_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                app_version, model_version, dataset_version, checkpoint_id, segment_id, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 created_at,
@@ -330,6 +341,7 @@ def save_inspection(
                 record.get("dataset_version"),
                 record.get("checkpoint_id"),
                 record.get("segment_id"),
+                record.get("created_by"),
             ),
         )
         inspection_id = int(cursor.lastrowid)
@@ -381,6 +393,8 @@ def list_inspections(
     class_code: str | None = None,
     text: str | None = None,
     order: str = "newest",
+    since: str | None = None,
+    until: str | None = None,
     db_path: Path | str | None = None,
 ) -> list[dict]:
     """Inspection rows for the history page, with the filters it offers.
@@ -400,6 +414,14 @@ def list_inspections(
     if text:
         clauses.append("(i.location LIKE ? OR i.source_name LIKE ?)")
         params.extend([f"%{text}%", f"%{text}%"])
+    # created_at is stored as an ISO 8601 UTC string, so a string comparison is
+    # also a date comparison as long as the caller sends the same shape.
+    if since:
+        clauses.append("i.created_at >= ?")
+        params.append(since)
+    if until:
+        clauses.append("i.created_at <= ?")
+        params.append(until)
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     order_sql = (

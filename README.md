@@ -9,13 +9,16 @@ prints a report.
 was created from scratch on 11 December 2026. Every file in it was written for
 this project. Nothing was inherited, so nothing was "kept" from earlier work.
 
-**Read this second: the trained weights are not here, and they cannot be.** A
-YOLO checkpoint is the output of a GPU training run. Training was not run in the
-environment that built this repository (no GPU), and no metric, log line or
-result anywhere in this repository was invented. The application runs with the
-weights absent: every inference path either uses real weights you supply or says
-plainly that inference is unavailable. Until you train, the inspection pages
-show that message and their buttons stay disabled.
+**Read this second: the trained weights are here, and the numbers are measured.**
+`weights/best.pt` is a YOLOv8s fine-tuned on RDD2022 for 60 epochs. On the RDD2022
+test split it scores mAP@0.5 0.5682 and mAP@0.5:0.95 0.2838, reported by the
+training run's own evaluation and committed in `eval/results/metrics.json`; it is
+not re-measured by this repository. A larger model, YOLOv8m, was trained later and
+scores mAP@0.5 0.5804 on the same split: that is the best result the project has,
+but it is several times slower per frame, so the phone app and the live camera ship
+the smaller checkpoint on purpose. Nothing in this repository invents a metric, a
+log line or a coordinate. Where something was not measured, the documents say
+**Not measured**.
 
 ## What is in the box
 
@@ -24,11 +27,12 @@ show that message and their buttons stay disabled.
 | `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing. Plus the Kaggle notebook. |
 | `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
 | `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
+| `api/` | The REST API: FastAPI over the same inference, severity, storage and report code the web app uses. Key-based access, a `/docs` page, and tests. See [docs/API.md](docs/API.md). |
 | `app/` | The Streamlit application: 16 pages - dashboard, map and location, road condition index, road trends, roads and segments, review, labelling the Egyptian set, survey mode, new inspection, camera snapshot, optional video, history, reports, threshold trade-off, model card, about - plus a live camera page that is hidden because it does not render in this Streamlit version. |
 | `desktop/` | A separate offline desktop application for Windows: opens the webcam (or a video, or a folder of photos), draws the boxes in a local window, and writes the same records to the same database. See [desktop/README.md](desktop/README.md). |
 | `configs/` | `kaggle.yaml` (real training) and `smoke.yaml` (one-epoch wiring check). |
 | `scripts/` | `smoke_test.sh`: the whole pipeline end to end on synthetic data. |
-| `tests/` | The web application's unit tests: 104, all passing. |
+| `tests/` | The web and API unit tests: 151, all passing (`python -m pytest tests -q`). |
 | `desktop/tests/` | The desktop application's own tests, run separately: `pytest desktop/tests` (17 passed, 1 skipped without an ONNX model). |
 | `docs/` | Setup, user guide, academic documentation, testing report. |
 | `TASK_STATE.md` | What is done, what is not, and what is left for you. |
@@ -137,6 +141,27 @@ It needs a model at `desktop/models/best.onnx` (export one with
 the same `app.inference` code as the web application. If neither exists it says
 so in the window rather than showing invented boxes. The full guide, including the
 Arabic quick start, is in [desktop/README.md](desktop/README.md).
+
+## REST API
+
+The model is also reachable over HTTP, for a phone app, a script or anything that
+is not Streamlit:
+
+```bash
+python -m api.mint_key --label inspector        # prints a key once
+export RIP_API_KEYS="inspector:read+write:THE-KEY"
+uvicorn --factory api.main:create_app --host 127.0.0.1 --port 8000
+```
+
+Then <http://127.0.0.1:8000/docs>. One image in, one stored inspection out:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/analyze \
+  -H "Authorization: Bearer $KEY" -F "file=@road.jpg" -F "location=Ring Road"
+```
+
+Full details, including what the API deliberately does not do yet (no user
+accounts, no roles, no rate limiting), are in [docs/API.md](docs/API.md).
 
 ## Design decisions worth knowing
 

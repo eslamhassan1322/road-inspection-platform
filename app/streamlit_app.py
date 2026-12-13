@@ -63,6 +63,7 @@ from app import (  # noqa: E402
     visualise,
 )  # noqa: E402
 from app.inference import DamageDetector, ModelUnavailable, class_description  # noqa: E402
+from app.pipeline import run_inspection  # noqa: E402
 
 st.set_page_config(
     page_title=config.APP_TITLE,
@@ -124,20 +125,6 @@ def load_detector(weights_path: str | None, imgsz: int, device: str | None) -> D
     reload. The sliders are passed to ``predict`` instead.
     """
     return DamageDetector(weights_path=weights_path, imgsz=imgsz, device=device)
-
-
-def image_to_jpeg(image: Image.Image, max_side: int = 1280) -> bytes:
-    """Compress an image for storage, keeping the aspect ratio.
-
-    Only used when the user asks to keep the image with the record. The cap
-    keeps a phone photo from bloating the database.
-    """
-    copy = image.convert("RGB")
-    if max(copy.size) > max_side:
-        copy.thumbnail((max_side, max_side), Image.LANCZOS)
-    buffer = io.BytesIO()
-    copy.save(buffer, format="JPEG", quality=85)
-    return buffer.getvalue()
 
 
 def validate_image(uploaded) -> tuple[Image.Image | None, str | None]:
@@ -292,94 +279,6 @@ def district_input(key: str) -> str:
             return st.text_input("New district", key=f"district-text-{key}", placeholder="e.g. Maadi").strip()
         return choice
     return st.text_input("District (optional)", key=f"district-text-{key}", placeholder="e.g. Maadi").strip()
-
-
-def run_inspection(
-    image: Image.Image,
-    source_name: str,
-    location: str,
-    keep_image: bool,
-    detector: DamageDetector,
-    conf: float,
-    iou: float,
-    source_type: str = "image",
-    frame_index: int | None = None,
-    road_type: str = severity.DEFAULT_ROAD_TYPE,
-    survey_id: int | None = None,
-    survey_position: int | None = None,
-    latitude: float | None = None,
-    longitude: float | None = None,
-    gps_source: str | None = None,
-    district: str | None = None,
-    segment_id: int | None = None,
-) -> dict:
-    """Detect, assess, draw and store one frame. Returns everything to display.
-
-    This is the single path from an image to a stored record, used by both the
-    image page and the video page, so the two cannot drift apart in how they
-    compute or save a result.
-    """
-    detections = detector.predict(image, frame_index=frame_index, conf=conf, iou=iou)
-    assessment = severity.assess(detections, image.width, image.height)
-    priority_info = severity.priority(assessment.score, road_type)
-    annotated = visualise.draw_detections(image, detections)
-
-    detection_dicts = [item.as_dict(image.width, image.height) for item in detections]
-    record = {
-        "source_type": source_type,
-        "source_name": source_name,
-        "frame_index": frame_index,
-        "location": location,
-        "model_weights": str(detector.weights_path) if detector.weights_path else None,
-        "imgsz": detector.imgsz,
-        "conf_threshold": conf,
-        "iou_threshold": iou,
-        "image_width": image.width,
-        "image_height": image.height,
-        "severity_level": assessment.level,
-        "severity_score": assessment.score,
-        "severity_reasons": assessment.reasons,
-        "recommendation": assessment.recommendation,
-        "road_type": priority_info["road_type"],
-        "priority_score": priority_info["priority_score"],
-        "survey_id": survey_id,
-        "survey_position": survey_position,
-        "latitude": latitude,
-        "longitude": longitude,
-        "gps_source": gps_source,
-        "district": district,
-        "segment_id": segment_id,
-    }
-    # What produced this record, stamped at save time: application build, model and
-    # dataset versions, and a hash of the checkpoint itself.
-    record.update(versions.stamp(detector.weights_path))
-
-    original_bytes = annotated_bytes = None
-    if keep_image:
-        original_bytes = image_to_jpeg(image)
-        annotated_bytes = image_to_jpeg(annotated)
-
-    inspection_id = database.save_inspection(
-        record, detection_dicts, original_jpeg=original_bytes, annotated_jpeg=annotated_bytes
-    )
-    stored = database.get_inspection(inspection_id) or {}
-
-    return {
-        "inspection_id": inspection_id,
-        "report_reference": stored.get("report_reference"),
-        "created_at": stored.get("created_at"),
-        "source_name": source_name,
-        "source_type": source_type,
-        "frame_index": frame_index,
-        "location": location,
-        "detections": detection_dicts,
-        "assessment": assessment,
-        "priority": priority_info,
-        "annotated_image": annotated,
-        "alt_text": visualise.describe_image(detections, image.width, image.height),
-        "annotated_jpeg": image_to_jpeg(annotated) if not keep_image else annotated_bytes,
-        "kept_image": keep_image,
-    }
 
 
 def result_record(result: dict) -> dict:

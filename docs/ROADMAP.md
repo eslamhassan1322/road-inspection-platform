@@ -54,9 +54,15 @@ Status lives in `TASK_STATE.md`; this file carries the plan.
 
 ## Phase 2 - Platform
 
-FastAPI REST API; five roles (Administrator, Inspector, Engineer, Supervisor,
-Viewer); advanced analytics; privacy including face and number-plate blurring;
-database improvements. All Not Started.
+| Item | Status | Where it stands |
+| --- | --- | --- |
+| Backup and restore | Tested | `app/backup.py`: a dated copy taken with SQLite's own online backup API, verified by opening it and counting rows, and written automatically before an additive schema change. `python -m app.backup list/verify/restore/prune`. Restore needs `confirm=True` and copies the file it replaces first. `tests/test_backup.py`. |
+| Read-only API | Tested | `api/`: FastAPI over the same queries, key-based with `read`/`write` scopes, generated documentation at `/docs`. Read endpoints for inspections, reports, images, summary, defects and surveys. `tests/test_api.py`. |
+| Write API | Tested, with attribution only | `POST /api/v1/analyze` stores an inspection and stamps the API key's label in `created_by`. This is not a permission model: there are no users and no roles, and docs/API.md says so. |
+| Five roles (Administrator, Inspector, Engineer, Supervisor, Viewer) | Not Started | Needs a real user store and a login. The audit judged it too big to attempt before a deadline, and it is still not started. |
+| Advanced analytics | Not Started | The dashboard and the summary endpoint cover totals, classes, severity and geography. No consolidated analytics page yet. |
+| Privacy: face and number-plate blurring | Not Started | Needs two more models and a check that they do not blur the road. The honest version today is the opt-in image storage. |
+| Database improvements and offline sync | Not Started | SQLite only, one file, one process. Backup and restore exist; sync does not. |
 
 ## Phase 3 - Scale
 
