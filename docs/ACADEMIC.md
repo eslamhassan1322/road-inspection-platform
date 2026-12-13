@@ -601,6 +601,15 @@ between them, and the page says which case a segment is - "2 points, 963 m - a s
 between two points" or "3 points, 1067 m - a path". The interface states it above the table,
 not in a footnote, because the number looks the same either way.
 
+A second number follows from the same geometry and is kept out of the index: the **length
+measured**, the stretch between the first and the last placed record on a segment over that
+segment's length, with unplaced records counted as gaps. It is an added fact beside the
+inspection count, not a component of the score. Letting length into the arithmetic would turn
+a short look at a road into a better number for it, so the index is computed from the records
+and the coverage is printed beside it. One placed record is a point, not a stretch, and
+measures zero metres however long the segment is; the page says so rather than showing a small
+encouraging number.
+
 The refusals are the substance. A record is placed only when it has a coordinate, a recorded
 accuracy, a segment with at least two points, a segment with a **stated tolerance**, and an
 offset within its own accuracy plus that tolerance. The tolerance is a person saying how wide
@@ -690,12 +699,16 @@ What has not been demonstrated and must be measured by you:
     moves between machines, and a disagreement is resolved by a person, not by the merge.
     There is no network sync, no peer discovery, and no merge of two defect identities
     without confirmation.
-14. **Along-road distance is a projection onto the coordinates a person entered**, not a
+14. **The length measured is a span, not continuous coverage.** It is the distance between the
+    first and the last placed record on a segment, so a survey that inspected both ends and
+    nothing between reports the same span as one that covered every metre. It is printed as an
+    added fact and never enters the index.
+15. **Along-road distance is a projection onto the coordinates a person entered**, not a
     driven path: a segment with two points is a chord, and a bend between them shortens every
     distance measured along it. The pass view names the case per segment. A record is placed
     only when its offset is within its own accuracy plus the segment's stated tolerance, and
     a segment without a stated tolerance places nothing.
-15. **Not a substitute for professional assessment.** The platform supports
+16. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

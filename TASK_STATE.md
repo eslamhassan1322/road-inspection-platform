@@ -34,6 +34,18 @@ geometry, and segments without a stated tolerance are named rather than given on
 against a database with four segments: `2 segment(s) now have a two-point path`, and the
 other two kept and named; a record saved afterwards placed at 481.5 m along with 0 offset.
 
+**Two things it now also does, both added facts.** The Road Condition Index gains a "length
+measured" column beside the inspection count: the stretch between the first and the last
+placed record on each segment, over the segment's length, with unplaced records counted as
+gaps. It is computed in `rci.measured_length` and deliberately kept out of the score, because
+a road looked at over 40 m and a road looked at over 4 km would otherwise be scored as if the
+evidence were the same. One placed record measures 0 m, and the caption says why.
+
+`python -m app.backfill_along` fills in positions for records saved before placement existed
+and writes `backfilled_at` on every row it touches, so a position worked out months later
+cannot pass as one recorded at capture. Rows the projection refuses are listed with their
+reasons and left alone.
+
 **Records that predate it.** A record saved before this existed has no stored position, and
 calling it "off the road" would be a claim nothing supports. The pass view projects it from its
 stored coordinate and says how many it did that for, without rewriting the row.
