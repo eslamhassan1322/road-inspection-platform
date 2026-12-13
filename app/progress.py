@@ -148,8 +148,12 @@ def between_passes(segment_id: int, first_key, second_key, db_path=None) -> dict
         in_second = bool(entry["visits"] & second_ids)
         row = {**entry, "visits": sorted(entry["visits"])}
         if in_first and in_second:
+            # Each list says what it is in its own words: a single default that suits one list
+            # reads as a contradiction under another, and a screenshot of it argues with itself.
+            row["reading"] = "seen on both passes"
             still_open.append(row)
         elif in_second and not in_first:
+            row["reading"] = "no visit from the first pass"
             new.append(row)
         elif in_first and not in_second:
             # Never "fixed". The register's own label is the strongest claim allowed here, and a

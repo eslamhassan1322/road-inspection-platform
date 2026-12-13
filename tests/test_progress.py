@@ -162,3 +162,19 @@ def test_a_record_covers_only_its_own_window_not_the_stretch_to_the_next(tmp_pat
     assert covering[0]["state"] != "both"
     # And the metres covered are far smaller than the segment, because two records are two points.
     assert result["covered_m"] < result["length_m"] / 2
+
+
+def test_each_list_carries_its_own_reading():
+    """A default reading that suits one list reads as a contradiction under another."""
+    import sqlite3, tempfile, pathlib
+    tmp = pathlib.Path(tempfile.mkdtemp()) / "db.db"
+    segment_id = _setup(tmp)
+    _pass(tmp, segment_id, 30.0, 31.002, ["D00", "D10"], "2026-12-01T09:00:00+00:00")
+    _pass(tmp, segment_id, 30.0, 31.002, ["D00"], "2026-12-05T09:00:00+00:00")
+    _pass(tmp, segment_id, 30.0, 31.006, ["D40"], "2026-12-05T09:10:00+00:00")
+    result = progress.between_passes(segment_id, ("day", "2026-12-01"), ("day", "2026-12-05"), db_path=tmp)
+    assert all(row["reading"] == "seen on both passes" for row in result["still_open"])
+    assert all(row["reading"] == "no visit from the first pass" for row in result["new"])
+    assert all("Potentially Repaired" in row["reading"] for row in result["not_seen_again"])
+    readings = {row["reading"] for rows in (result["still_open"], result["new"], result["not_seen_again"]) for row in rows}
+    assert len(readings) == 3

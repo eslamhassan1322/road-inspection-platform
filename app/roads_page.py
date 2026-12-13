@@ -88,7 +88,7 @@ def _between_passes_section(segments: list[dict]) -> None:
                     "severity": row["severity_level"],
                     "priority": row["priority_score"],
                     "register status": row["status"],
-                    "reading": row.get("reading", "seen on both passes"),
+                    "reading": row["reading"],
                 }
                 for row in rows
             ],
