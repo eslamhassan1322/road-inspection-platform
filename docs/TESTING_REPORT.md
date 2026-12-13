@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 305 passed
+## 1. Unit tests - 350 passed
 
 ```
 python -m pytest tests -q
-305 passed, 3 warnings in 8.6s
+350 passed, 3 warnings in 11.6s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 305 passed, 3 warnings, 8.6 s (count as of the dataset-quality round) |
+| Unit tests | `python -m pytest tests -q` - 350 passed, 3 warnings, 11.6 s (count as of the two-way sync round) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -167,6 +167,9 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | Confidence bands | 12 unit tests in `tests/test_confidence_band.py`: the thresholds, the CSV column, the PDF, and the "not a risk score" note |
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 | Score levels, unit tests | 15 tests in `tests/test_rci_levels.py`: two exact pre-change scores are pinned (99.4 and 31.2) so the formula cannot drift, a frame score equals the road score over the same single record, coverage counts inspections/days/span/surveys, 1 photo and 2 inspections and 3-on-one-day all stay provisional, 3 on 2 days is a road score, a malformed timestamp does not invent a day, the three labels are distinct, and the teaching sentence contains no apology |
+| Two-way sync, unit tests | 23 tests in `tests/test_sync_v2.py`: a bundle carries reviews, detection decisions, defects with visits and events, alerts with history, surveys, roads and segments; the merge is the same in either order (A then B equals B then A); a content difference is recorded as a conflict and the local row stays; a tombstone deletes on the other machine and an older bundle cannot resurrect a deleted record; a tombstone naming history is refused; divergent review decisions keep both audit rows and flag the detection; divergent defect statuses keep both events; two machines naming one pothole is proposed, not merged, and two potholes further apart than their accuracies are not proposed; a contested detection is withheld from the training export with the count and the reason; resolving a conflict clears the flag and records who and why; a version 1 bundle still imports and builds the register |
+| Two-way sync, pages | After the schema change (four sync tables, uids on four tables, a uid on detections), all 20 Streamlit pages were driven headlessly on a seeded database: **0 exceptions** |
+| The severity_reasons bug | An import used to spread one reason over its characters; the test asserts the stored value is `a reason | another reason` after a round trip, and a second test opens a database holding the corrupted value and asserts it is repaired to `a reason` |
 | Dataset quality gate, unit tests | 29 tests in `tests/test_quality_gate.py` plus 3 in `tests/test_egyptian_prepare.py`: a clean four-class set passes and a 30-per-split 640 px set passes on the shipped floors; a class with no ground truth is named; a 20:1 split is rejected; an empty label file, a missing label file, a box outside the image, a zero-width box, an out-of-range class id and an unparseable line are each rejected with the file named; a box annotated twice is a warning; small images are a warning; byte-identical files, the same picture saved twice, and a duplicate across splits are rejected while two different roads are not; the union rule counts instances; a mapping naming nothing in the dataset is a configuration error; the report is deterministic, the human sample is a fixed set, and the dataset is byte-for-byte unchanged after a run |
 | Dataset quality gate, on the Egyptian export | `python data/quality_gate.py --dataset /tmp/egypt_yolo --mapping "D00=D00+D10+D20,D40=D40"`: 1,349 images, 3,131 boxes, **verdict warn**, 0 invalid boxes, 0 missing label files, imbalance 1.03, resolution 640 px throughout, **0 duplicates** (0 byte-identical, 0 saved twice, 0 near-duplicate pairs across splits), 20 hash-only pairs and 1 same-scene pair disproved by the 32x32 correlation, D10/D20 unsupported, 1,542 boxes under the union rule. Report and contact sheet at `docs/DATASET_QUALITY.md` |
 | The duplicate false positive | Two frames of one stationary camera (`IMG_3998-1-_MOV-0261` and `-0265`) hash identically at 8x8. Measured: 32x32 correlation 0.95, mean absolute pixel difference 13.7 of 255, max 200 - two frames, not a duplicate. Pinned by two tests that force the hash to match and vary only the correlation: 0.40 is reported as a same-scene pair and raises no finding, 0.999 is reported as a duplicate |

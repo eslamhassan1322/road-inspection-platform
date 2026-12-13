@@ -542,6 +542,46 @@ deleted. The 32x32 correlation put them at 0.95 and their mean absolute pixel di
 at 13.7 of 255, so they are two frames, not a duplicate, and the rule now requires the
 correlation before anything is called one.
 
+## 13k. Two-way sync: convergence without a clock
+
+The desktop application works offline, so records travel between machines as bundles, in
+both directions. The design question is not how to copy rows but how to decide, without a
+coordinator and without trusting anyone's clock, whether two rows are the same fact and
+what to do when they disagree.
+
+**Convergence** here means the two databases hold the same set of facts, not the same bytes
+or the same row order. Every fact carries an identity: a stored uid for rows a person can
+edit, and a content-derived key for rows that are written once and never edited (which two
+of the tables enforce with triggers). Because identity is a property of the fact rather
+than of the machine, a merge is a set union per identity, and the same merge run in either
+direction reaches the same set. That is asserted in `tests/test_sync_v2.py`, not assumed.
+
+**Order-independence** follows from three properties: nothing is overwritten, so a second
+arrival cannot change what the first left; a disagreement is written down rather than
+resolved, so conflicts accumulate instead of competing; and append-only history is
+deduplicated by content, so the same review or event arriving twice is one row.
+
+**The clock is not allowed to order facts.** A timestamp is produced by the machine that
+did the work, and a laptop's clock can be wrong or can move backwards; ordering by it is
+how a merge silently loses the newer edit. Timestamps are therefore displayed, and they
+order events within one machine's own history, where one clock produced them all. Across
+machines, identity decides sameness and a conflict decides disagreement; display order uses
+each device's monotonic sequence. The cost is deliberate: a merge can leave two versions of
+one fact side by side, flagged, until a person resolves them. That is slower than
+last-writer-wins, and it is the reason a sync cannot quietly rewrite a reviewed result.
+
+**Three contested states.** Two review decisions about one detection keep both audit rows,
+flag the detection, and leave it out of the training export until a person resolves it -
+because a contested decision is not a label. Two defect statuses keep both events; the
+later one is the status, and a tie at the same recorded second is not broken by a guess but
+reported. Two machines naming the same pothole are never merged automatically: the import
+proposes a merge using the register's own evidence rule (anchors within the sum of the
+recorded accuracies, no floor, no default) and a person decides.
+
+**What this is not.** It is not a distributed system with consensus, and it is not a
+transport: a bundle is a file a person moves. It is a merge whose every decision is either
+a fact with an identity or a disagreement with a name attached.
+
 ## 14. Results and Discussion
 
 What has been demonstrated:
@@ -619,7 +659,11 @@ What has not been demonstrated and must be measured by you:
     `data/quality_gate.py`. They are chosen to be defensible for one developer's dataset.
     Nothing here validates them against an external benchmark, and a dataset that passes
     the gate is not certified good, only not obviously broken.
-13. **Not a substitute for professional assessment.** The platform supports
+13. **Sync has no transport and no automatic resolution.** A bundle is a file a person
+    moves between machines, and a disagreement is resolved by a person, not by the merge.
+    There is no network sync, no peer discovery, and no merge of two defect identities
+    without confirmation.
+14. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

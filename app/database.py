@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import DB_PATH
+from app.identity import detection_uid
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inspections (
@@ -87,6 +88,7 @@ CREATE TABLE IF NOT EXISTS inspections (
 -- the exact string somebody typed into a location box.
 CREATE TABLE IF NOT EXISTS roads (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid          TEXT,
     name         TEXT NOT NULL,
     name_key     TEXT NOT NULL UNIQUE,
     district     TEXT,
@@ -97,6 +99,7 @@ CREATE TABLE IF NOT EXISTS roads (
 
 CREATE TABLE IF NOT EXISTS road_segments (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid          TEXT,
     road_id      INTEGER NOT NULL REFERENCES roads(id) ON DELETE CASCADE,
     label        TEXT NOT NULL,
     start_lat    REAL,
@@ -141,6 +144,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 -- prediction of accidents and nothing in this schema claims one.
 CREATE TABLE IF NOT EXISTS alerts (
     id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid                  TEXT,
     location_key         TEXT NOT NULL,
     location_display     TEXT,
     class_code           TEXT,
@@ -170,6 +174,7 @@ CREATE TABLE IF NOT EXISTS alert_events (
 -- them, so deleting a survey never loses an inspection.
 CREATE TABLE IF NOT EXISTS surveys (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid          TEXT,
     name         TEXT NOT NULL,
     location     TEXT,
     location_key TEXT,
@@ -256,6 +261,66 @@ BEGIN
     SELECT RAISE(ABORT, 'defect_events is append-only: a status change is never deleted');
 END;
 
+-- Two-way sync. Identity is what makes a merge a merge and not a guess: a record is
+-- the same record on two machines because it carries the same uid, never because it
+-- looks similar. Rows a person can edit carry a stored uid; rows that are written once
+-- and never edited are identified by their content (see app/sync.py), so they need no
+-- column here. Nothing in this block changes an existing table's meaning.
+CREATE TABLE IF NOT EXISTS sync_tombstones (
+    uid         TEXT PRIMARY KEY,
+    table_name  TEXT NOT NULL,
+    deleted_at  TEXT NOT NULL,
+    deleted_by  TEXT,
+    device_id   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind          TEXT NOT NULL,
+    table_name    TEXT NOT NULL,
+    subject_uid   TEXT NOT NULL,
+    local_json    TEXT,
+    incoming_json TEXT,
+    detected_at   TEXT NOT NULL,
+    device_id     TEXT,
+    resolved_at   TEXT,
+    resolved_by   TEXT,
+    resolution    TEXT,
+    note          TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_conflicts_subject ON sync_conflicts(subject_uid);
+
+-- A contested subject is one where two machines disagreed. It is not an error and not
+-- a resolved value: it is a thing a person has to settle. Contested detections are kept
+-- out of the training export until they are.
+CREATE TABLE IF NOT EXISTS sync_contested (
+    subject_uid TEXT PRIMARY KEY,
+    table_name  TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    since       TEXT NOT NULL,
+    conflict_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id         TEXT,
+    bundle_created_at TEXT,
+    dry_run           INTEGER NOT NULL DEFAULT 0,
+    added             INTEGER NOT NULL DEFAULT 0,
+    identical         INTEGER NOT NULL DEFAULT 0,
+    conflicts         INTEGER NOT NULL DEFAULT 0,
+    suppressed        INTEGER NOT NULL DEFAULT 0,
+    rejected          INTEGER NOT NULL DEFAULT 0,
+    created_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS device (
+    id         TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    seq        INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS detections (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     inspection_id INTEGER NOT NULL REFERENCES inspections(id) ON DELETE CASCADE,
@@ -265,7 +330,8 @@ CREATE TABLE IF NOT EXISTS detections (
     y1            REAL NOT NULL,
     x2            REAL NOT NULL,
     y2            REAL NOT NULL,
-    area_ratio    REAL NOT NULL
+    area_ratio    REAL NOT NULL,
+    uid           TEXT
 );
 
 CREATE TABLE IF NOT EXISTS inspection_images (
@@ -302,6 +368,23 @@ CREATE INDEX IF NOT EXISTS idx_video_tracks_inspection ON video_tracks(inspectio
 CREATE INDEX IF NOT EXISTS idx_inspections_created ON inspections(created_at);
 CREATE INDEX IF NOT EXISTS idx_inspections_severity ON inspections(severity_level);
 """
+
+# Rows a person can edit, so their identity cannot be their content: each gets a stored
+# uid, filled for existing rows once and by a trigger for any later insert. Rows that are
+# written once and never edited are identified by content instead and need no column.
+_UID_TABLES = {
+    "roads": "id",
+    "road_segments": "id",
+    "surveys": "id",
+    "alerts": "id",
+}
+
+# The same for a table that already exists: detections are written once and never
+# edited, so their uid is derived from their content at insert time, and rows written
+# before this column existed get a random one here.
+_UID_COLUMNS_ONLY = {
+    "detections": "id",
+}
 
 # Columns added after the first version of the schema. They are listed here so
 # an existing inspections.db from an earlier run is upgraded in place instead of
@@ -365,6 +448,10 @@ def init_db(db_path: Path | str | None = None) -> None:
         connection.executescript(SCHEMA)
         existing = {row["name"] for row in connection.execute("PRAGMA table_info(inspections)")}
         pending = [(column, column_type) for column, column_type in _ADDED_COLUMNS if column not in existing]
+        for table in _UID_TABLES:
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if "uid" not in columns:
+                pending.append(("uid", "TEXT"))
         if pending and path.is_file():
             # An older database is about to change shape. The rows are the only
             # thing here that cannot be rebuilt, so a dated copy is written first.
@@ -382,6 +469,52 @@ def init_db(db_path: Path | str | None = None) -> None:
         for row in connection.execute("SELECT id FROM inspections WHERE record_uid IS NULL OR record_uid = ''").fetchall():
             connection.execute("UPDATE inspections SET record_uid = ? WHERE id = ?", (uuid.uuid4().hex, row["id"]))
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_uid ON inspections(record_uid)")
+
+        # Stored uids for the tables a person can edit, and a trigger so no code path can
+        # insert a row without one. The trigger is the same idea as the append-only
+        # triggers on defect_events: a property of the database, not a promise in a
+        # docstring.
+        for table, key in _UID_TABLES.items():
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if "uid" not in columns:
+                connection.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT")
+                for row in connection.execute(f"SELECT {key} FROM {table} WHERE uid IS NULL").fetchall():
+                    connection.execute(
+                        f"UPDATE {table} SET uid = ? WHERE {key} = ?", (uuid.uuid4().hex, row[key])
+                    )
+            connection.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_uid ON {table}(uid)")
+            connection.execute(
+                f"""
+                CREATE TRIGGER IF NOT EXISTS {table}_uid_after_insert
+                AFTER INSERT ON {table}
+                WHEN NEW.uid IS NULL OR NEW.uid = ''
+                BEGIN
+                    UPDATE {table} SET uid = lower(hex(randomblob(16))) WHERE {key} = NEW.{key};
+                END;
+                """
+            )
+
+        for table, key in _UID_COLUMNS_ONLY.items():
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if "uid" not in columns:
+                connection.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT")
+                for row in connection.execute(f"SELECT {key} FROM {table} WHERE uid IS NULL").fetchall():
+                    connection.execute(f"UPDATE {table} SET uid = ? WHERE {key} = ?", (uuid.uuid4().hex, row[key]))
+            connection.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_uid ON {table}(uid)")
+
+        # A bundle used to carry severity_reasons as the joined string the column holds, and
+        # save_inspection joined it again, spreading one reason over its own characters
+        # ("a |   | r | e | a | s | o | n"). The damage is exactly reversible, because the
+        # parts are the characters, so any row written that way is repaired on open.
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(inspections)")}
+        for row in (connection.execute(
+            "SELECT id, severity_reasons FROM inspections WHERE severity_reasons LIKE '% | %'"
+        ).fetchall() if "severity_reasons" in columns else []):
+            parts = row["severity_reasons"].split(" | ")
+            if len(parts) >= 3 and all(len(part) <= 1 for part in parts):
+                connection.execute(
+                    "UPDATE inspections SET severity_reasons = ? WHERE id = ?", ("".join(parts), row["id"])
+                )
 
         # The location-keyed register is superseded. Its rows are copied into the new
         # register once, mapped to the new statuses, and the old table is kept under a
@@ -447,12 +580,24 @@ def _migrate_legacy_defects(connection) -> int:
     return len(rows)
 
 
+def _reasons_text(reasons) -> str:
+    """The severity reasons as they are stored: one joined string.
+
+    A bundle carries what the column holds, which is already joined. Joining it again
+    would spread one reason over its own characters, which is what an import used to do.
+    """
+    if isinstance(reasons, str):
+        return reasons
+    return " | ".join(reasons or [])
+
+
 def save_inspection(
     record: dict,
     detections: list[dict],
     db_path: Path | str | None = None,
     original_jpeg: bytes | None = None,
     annotated_jpeg: bytes | None = None,
+    build_defects: bool = True,
 ) -> int:
     """Store one inspection with its detections, and return the new id.
 
@@ -461,6 +606,7 @@ def save_inspection(
     which is what the opt-in checkbox controls.
     """
     created_at = record.get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    record_uid = record.get("record_uid") or uuid.uuid4().hex
     with connect(db_path) as connection:
         cursor = connection.execute(
             """
@@ -488,7 +634,7 @@ def save_inspection(
                 len(detections),
                 record["severity_level"],
                 record["severity_score"],
-                " | ".join(record.get("severity_reasons", [])),
+                _reasons_text(record.get("severity_reasons")),
                 record.get("recommendation"),
                 record.get("report_reference"),
                 record.get("road_type"),
@@ -509,7 +655,7 @@ def save_inspection(
                 record.get("created_by"),
                 record.get("quality_status"),
                 record.get("quality_json"),
-                record.get("record_uid") or uuid.uuid4().hex,
+                record_uid,
                 record.get("gps_accuracy_m"),
                 record.get("gps_fixed_at"),
             ),
@@ -519,8 +665,8 @@ def save_inspection(
         if detections:
             connection.executemany(
                 """
-                INSERT INTO detections (inspection_id, class_code, confidence, x1, y1, x2, y2, area_ratio)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO detections (inspection_id, class_code, confidence, x1, y1, x2, y2, area_ratio, uid)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -532,8 +678,12 @@ def save_inspection(
                         item["x2"],
                         item["y2"],
                         item["area_ratio"],
+                        # A detection is never edited, so its content is its identity. Every
+                        # detection gets one at birth, which is what lets a review recorded on
+                        # another machine point at the same detection here.
+                        item.get("uid") or detection_uid(record_uid, index, item),
                     )
-                    for item in detections
+                    for index, item in enumerate(detections)
                 ],
             )
 
@@ -552,8 +702,11 @@ def save_inspection(
         )
 
     # Keep the open-defect register current in the same call, so no code path can
-    # save an inspection without it.
-    update_defect_register(inspection_id, db_path=db_path)
+    # save an inspection without it. A sync import passes build_defects=False when the
+    # bundle carries the register itself: building it here as well would give the same
+    # pothole a second identity on this machine.
+    if build_defects:
+        update_defect_register(inspection_id, db_path=db_path)
     return inspection_id
 
 
@@ -631,11 +784,141 @@ def get_inspection(inspection_id: int, db_path: Path | str | None = None) -> dic
     return record
 
 
-def delete_inspection(inspection_id: int, db_path: Path | str | None = None) -> bool:
-    """Remove one inspection. Returns True when a row was actually deleted."""
+def delete_inspection(
+    inspection_id: int,
+    db_path: Path | str | None = None,
+    deleted_by: str | None = None,
+) -> bool:
+    """Remove one inspection. Returns True when a row was actually deleted.
+
+    The delete is still a delete: the row goes and the file stays small. What is added
+    is a tombstone, so the same record cannot be imported back from another machine on
+    the next sync. A deletion is a fact, and facts travel.
+    """
     with connect(db_path) as connection:
+        row = connection.execute("SELECT record_uid FROM inspections WHERE id = ?", (inspection_id,)).fetchone()
         cursor = connection.execute("DELETE FROM inspections WHERE id = ?", (inspection_id,))
+        if cursor.rowcount and row and row["record_uid"]:
+            write_tombstone(connection, row["record_uid"], "inspections", deleted_by=deleted_by)
     return cursor.rowcount > 0
+
+
+def device_id(db_path: Path | str | None = None) -> str:
+    """This installation's identity, created once and then stable.
+
+    Sync needs to say which machine a fact came from: not to decide anything by it, but
+    so two machines can be told apart in the record and so a display order exists that
+    does not depend on a clock that may be wrong.
+    """
+    with connect(db_path) as connection:
+        row = connection.execute("SELECT id FROM device LIMIT 1").fetchone()
+        if row:
+            return row["id"]
+        identifier = uuid.uuid4().hex
+        connection.execute("INSERT INTO device (id, created_at) VALUES (?, ?)", (identifier, _now()))
+        return identifier
+
+
+def write_tombstone(
+    connection,
+    uid: str,
+    table_name: str,
+    deleted_by: str | None = None,
+    device_id_value: str | None = None,
+) -> None:
+    """Record that a row with this uid is dead, so no import can bring it back."""
+    connection.execute(
+        "INSERT OR IGNORE INTO sync_tombstones (uid, table_name, deleted_at, deleted_by, device_id) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (uid, table_name, _now(), (deleted_by or "").strip() or None, device_id_value),
+    )
+
+
+def tombstones(db_path: Path | str | None = None) -> list[dict]:
+    with connect(db_path) as connection:
+        return [dict(row) for row in connection.execute("SELECT * FROM sync_tombstones ORDER BY deleted_at")]
+
+
+def is_tombstoned(uid: str, db_path: Path | str | None = None) -> bool:
+    with connect(db_path) as connection:
+        return connection.execute("SELECT 1 FROM sync_tombstones WHERE uid = ?", (uid,)).fetchone() is not None
+
+
+def record_conflict(
+    connection,
+    kind: str,
+    table_name: str,
+    subject_uid: str,
+    local: dict | None,
+    incoming: dict | None,
+    device_id_value: str | None = None,
+) -> int:
+    """Write down a disagreement, with both versions, and mark the subject contested.
+
+    Nothing is overwritten by a conflict: the local row stays as it is, the incoming
+    version is kept here so a person can compare them, and the subject is flagged so the
+    interface can show it and the training export can leave it out.
+    """
+    import json as _json
+
+    cursor = connection.execute(
+        "INSERT INTO sync_conflicts (kind, table_name, subject_uid, local_json, incoming_json, detected_at, device_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            kind,
+            table_name,
+            subject_uid,
+            _json.dumps(local, sort_keys=True, default=str) if local is not None else None,
+            _json.dumps(incoming, sort_keys=True, default=str) if incoming is not None else None,
+            _now(),
+            device_id_value,
+        ),
+    )
+    conflict_id = int(cursor.lastrowid)
+    connection.execute(
+        "INSERT OR IGNORE INTO sync_contested (subject_uid, table_name, kind, since, conflict_id) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (subject_uid, table_name, kind, _now(), conflict_id),
+    )
+    return conflict_id
+
+
+def contested_subjects(db_path: Path | str | None = None) -> list[dict]:
+    with connect(db_path) as connection:
+        return [dict(row) for row in connection.execute("SELECT * FROM sync_contested ORDER BY since")]
+
+
+def conflicts(db_path: Path | str | None = None, unresolved_only: bool = True) -> list[dict]:
+    query = "SELECT * FROM sync_conflicts"
+    if unresolved_only:
+        query += " WHERE resolved_at IS NULL"
+    query += " ORDER BY detected_at, id"
+    with connect(db_path) as connection:
+        return [dict(row) for row in connection.execute(query)]
+
+
+def resolve_conflict(
+    conflict_id: int,
+    resolved_by: str,
+    resolution: str,
+    note: str | None = None,
+    db_path: Path | str | None = None,
+) -> bool:
+    """Record a person's decision on a conflict and clear the contested flag.
+
+    The decision is written, never inferred: who resolved it, which side they chose, and
+    what they said. A conflict is not closed by a later import overwriting it.
+    """
+    with connect(db_path) as connection:
+        row = connection.execute("SELECT * FROM sync_conflicts WHERE id = ?", (conflict_id,)).fetchone()
+        if row is None or row["resolved_at"]:
+            return False
+        connection.execute(
+            "UPDATE sync_conflicts SET resolved_at = ?, resolved_by = ?, resolution = ?, note = ? WHERE id = ?",
+            (_now(), (resolved_by or "").strip() or "unknown", resolution, (note or "").strip() or None, conflict_id),
+        )
+        connection.execute("DELETE FROM sync_contested WHERE subject_uid = ?", (row["subject_uid"],))
+    return True
 
 
 def clear_history(db_path: Path | str | None = None) -> int:
@@ -1717,10 +2000,38 @@ def verified_training_rows(db_path: Path | str | None = None) -> list[dict]:
             JOIN detections d ON d.id = r.detection_id
             JOIN inspections i ON i.id = d.inspection_id
             WHERE r.status = 'confirmed' AND r.reviewer IS NOT NULL AND TRIM(r.reviewer) <> ''
+              AND COALESCE(d.uid, '') NOT IN (SELECT subject_uid FROM sync_contested)
+              AND COALESCE(i.record_uid, '') NOT IN (SELECT subject_uid FROM sync_contested)
             ORDER BY r.reviewed_at
             """
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def training_export(db_path: Path | str | None = None) -> dict:
+    """The confirmed detections, with a manifest saying what was withheld and why.
+
+    A contested decision is not a label. When two machines disagree about a detection, the
+    row stays out of the export until a person settles it, and the count travels with the
+    export so nobody has to guess why the number is smaller than the confirmed total.
+    """
+    rows = verified_training_rows(db_path=db_path)
+    with connect(db_path) as connection:
+        contested = connection.execute("SELECT COUNT(*) FROM sync_contested").fetchone()[0]
+        confirmed = connection.execute(
+            "SELECT COUNT(*) FROM detection_reviews WHERE status = 'confirmed' AND reviewer IS NOT NULL "
+            "AND TRIM(reviewer) <> ''"
+        ).fetchone()[0]
+    return {
+        "rows": rows,
+        "confirmed_total": int(confirmed),
+        "withheld_contested": int(confirmed) - len(rows),
+        "contested_subjects": int(contested),
+        "reason": (
+            "A detection is withheld when two machines recorded different decisions for it. "
+            "A contested decision is not a label; a person has to resolve it first."
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -2,6 +2,57 @@
 
 Updated after every major stage. Newest entry first.
 
+## Two-way sync: merge facts, never fields (2026-12-13)
+
+The audit's item 27, taken as the owner's pick #2 and split in two. This is part (a): the
+identity work, the bundle, the merge engine and its tests. Part (b) - the Backup and sync
+page, peers, run history and the contested badges - is not started, deliberately.
+
+**What was wrong.** Sync was one-way and additive. A bundle carried inspections,
+detections and tracks; reviews, alert history, surveys, roads, segments and the defect
+register did not travel at all. A second machine therefore could not hold the same picture,
+and there was no rule at all for what happens when two machines both changed something.
+Worse, an import rebuilt the defect register locally, so the same pothole got a second
+identity on the second machine.
+
+**The rule now.** A merge merges sets of facts, never fields:
+
+* **Identity.** Stored uids for rows a person can edit (inspections, defects, roads,
+  segments, surveys, alerts; the database fills one with a trigger if a code path forgets).
+  Content identity for rows written once and never edited (detections, reviews, detection
+  decisions, alert and defect events, visits, tracks) - `app/identity.py`. A detection gets
+  its content uid at birth, which is what lets a review recorded on one machine point at the
+  same detection on another.
+* **Nothing is overwritten.** A row that arrives for a uid already present never replaces
+  the local row. Different content becomes a row in `sync_conflicts` with both versions and
+  a flag in `sync_contested`.
+* **Deletion travels as a tombstone.** `delete_inspection` still deletes the row and keeps
+  the file small; the tombstone stops the record being imported back. A tombstone may only
+  name a record or a definition - never a review, an event or a visit, because those are
+  history.
+* **Defect identity across machines is proposed, not merged.** Two defects with the same
+  class whose anchors are within the sum of their recorded accuracies get a proposal; a
+  person confirms or declines. Merging by proximity automatically would undo the rule the
+  register exists to enforce.
+* **The clock does not order facts.** Timestamps are displayed and order one machine's own
+  history; they never decide between machines. Each device keeps a monotonic sequence.
+* **A contested decision is not a label.** `database.training_export` leaves contested
+  detections out and its manifest names how many were withheld and why.
+
+**A real bug the merge found.** `save_inspection` joined `severity_reasons` with " | " even
+when the value was already the joined string a bundle carries, so every imported record had
+its reasons spread over their own characters ("a |   | r | e | a | s | o | n"). Fixed, and
+rows already stored that way are repaired when the database opens, because the damage is
+exactly reversible.
+
+**Verified.** 350 tests pass (23 new in `tests/test_sync_v2.py`), including commutativity
+(A then B equals B then A), tombstone suppression, the three contested states, and the
+training export's withheld count. All 20 Streamlit pages render with 0 exceptions on a
+seeded database after the schema change.
+
+**Not done, and said so in the docs.** The page work in part (b); no transport (a bundle is
+still a file a person moves); no automatic merging of defects, surveys or roads; and the
+conflict resolution UI is a function (`database.resolve_conflict`) with no screen yet.
 ## The analytics page: the numbers in one place (2026-12-13)
 
 The audit's analytics item. The complaint was never that the numbers were wrong: it was
