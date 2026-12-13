@@ -107,15 +107,43 @@ def build(
 
     add("## Model and training")
     add("")
+    shipped = (metrics or {}).get("model")
+    if metrics and (shipped or metrics.get("weights_sha256")):
+        add(
+            "The model this card describes is the checkpoint committed in the repository, "
+            f"`{metrics.get('weights', 'weights/best.pt')}`"
+            + (f": {shipped}" if shipped else "")
+            + (f", sha256 `{metrics['weights_sha256']}`" if metrics.get("weights_sha256") else "")
+            + ", produced by the Kaggle training run."
+        )
+        add("")
     if train_args:
         interesting = ["model", "epochs", "imgsz", "batch", "optimizer", "lr0", "patience", "device", "data", "seed"]
-        add(f"Training arguments read from `{_display(args_path)}`:")
+        if "smoke" in str(args_path).lower():
+            add(
+                "**These are not the shipped model's settings.** The only `args.yaml` this builder could find is the "
+                "smoke run's: one epoch on a handful of images, written to prove the wiring works, and not the "
+                "checkpoint in `weights/`. The training arguments of the run that produced the shipped checkpoint "
+                "are not in this repository."
+            )
+            add("")
+            add(f"Smoke run's arguments, read from `{_display(args_path)}`:")
+        else:
+            add(f"Training arguments read from `{_display(args_path)}`:")
         add("")
         add("| Setting | Value |")
         add("| --- | --- |")
         for key in interesting:
             if key in train_args:
                 add(f"| {key} | `{train_args[key]}` |")
+    elif metrics:
+        add(
+            "The training arguments of the run that produced the shipped checkpoint are not in this repository: the "
+            "Kaggle run's own `args.yaml` was not committed, so nothing here prints its epochs, batch size or "
+            "learning rate. What that run recorded about the model is in `eval/results/metrics.json`"
+            + (f" (`model`: `{shipped}`)" if shipped else "")
+            + "."
+        )
     else:
         add(NOT_MEASURED)
     add("")
@@ -171,11 +199,21 @@ def build(
     add("## Confidence threshold")
     add("")
     if sweep and sweep.get("best_f1_conf") is not None:
+        sweep_weights = str(sweep.get("weights") or "").replace("\\", "/")
         add(
-            f"Measured sweep over {len(sweep.get('rows', []))} thresholds on split `{sweep.get('split')}`. "
-            f"Best F1 was {sweep['best_f1']:.4f} at confidence {sweep['best_f1_conf']}. "
+            f"Measured sweep over {len(sweep.get('rows', []))} thresholds on split `{sweep.get('split')}`, "
+            + (f"run on `{sweep_weights}`. " if sweep_weights else "with the sweep file naming no weights. ")
+            + f"Best F1 was {sweep['best_f1']:.4f} at confidence {sweep['best_f1_conf']}. "
             "The full curve is on the Threshold trade-off page."
         )
+        shipped_weights = str((metrics or {}).get("weights") or "weights/best.pt").replace("\\", "/")
+        if sweep_weights and sweep_weights.strip("./") != shipped_weights.strip("./"):
+            add("")
+            add(
+                f"**That sweep's file names a different weights path** (`{sweep_weights}`) from the checkpoint this "
+                "card describes, so its F1 is not attributed to this model here. It becomes a statement about the "
+                "shipped model when `eval/threshold_sweep.py` is re-run on `weights/best.pt` and its file says so."
+            )
     else:
         add(NOT_MEASURED)
     add("")

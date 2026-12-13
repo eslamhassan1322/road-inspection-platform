@@ -253,7 +253,7 @@ on more than one day).
 | Check | Result |
 | --- | --- |
 | The harness | `eval/robustness.py`, nine conditions, each keeping the frame size so the ground-truth boxes stay valid; labels copied unchanged; Ultralytics val per variant; results appended to `eval/results/robustness.json` and rendered into `docs/ROBUSTNESS.md` |
-| The run | 30 test images per condition from the Egyptian export, 320 px, CPU: clean 0.0426, brightness x0.5 0.0225, brightness x1.6 0.0369, gaussian radius 2 0.0274, motion 15 px 0.0223, JPEG q30 0.0401, downscale half 0.0614, upscale 1.5 0.0500, rotation 5 degrees 0.0092 (mAP@0.5) |
+| The run | 30 test images per condition from the Egyptian export, 320 px, CPU, on `weights/best.pt` (the trained checkpoint): clean 0.0426, brightness x0.5 0.0225, brightness x1.6 0.0369, gaussian radius 2 0.0274, motion 15 px 0.0223, JPEG q30 0.0401, downscale half 0.0614, upscale 1.5 0.0500, rotation 5 degrees 0.0092 (mAP@0.5) |
 | What it is not | 30 images is a direction, not a measurement; the downscale result above clean is a subset artefact and is reported as one; the absolute numbers are low because the checkpoint is weak on Egyptian roads, not because of the transformations; inference at 320 px on CPU is not the application's setting. All of this is in `docs/ROBUSTNESS.md` |
 
 ## 5i. Performance measurement (2026-12-13)
@@ -261,7 +261,7 @@ on more than one day).
 | Check | Result |
 | --- | --- |
 | The harness | `eval/performance.py`: per-image latency after warm-up, median and 95th percentile, the preprocess/inference/post-process split, end-to-end video FPS with decoding, peak RAM from the process high-water mark, model size, and a TFLite check that reports absent rather than estimating |
-| The run | 20 real Egyptian test photos at 640 px on 1 CPU core: mean 228.2 ms, median 224.6 ms, **p95 249.5 ms**, 4.38 image/s. Video: 4.28 fps end to end over 40 frames. Peak RAM 522.4 MB, checkpoint 21.5 MB |
+| The run | 20 real Egyptian test photos at 640 px on 1 CPU core, on `weights/best.pt`: mean 228.2 ms, median 224.6 ms, **p95 249.5 ms**, 4.38 image/s. Video: 4.28 fps end to end over 40 frames. Peak RAM 522.4 MB, checkpoint 21.5 MB |
 | Hardware line | Linux 7.3.4 x86_64, 1 core, torch 2.14.1+cpu, CUDA False, ultralytics 8.4.236 |
 | Not measured | GPU latency (no GPU) and TFLite latency (no TFLite runtime installed); both named in `docs/PERFORMANCE.md` rather than estimated |
 
@@ -348,9 +348,9 @@ backend was already correct.
 | --- | --- |
 | Survey mode, end to end | Browser test: created "El Haram street, northbound" at a typed location, added three photos, pressed Analyse. Page reported "Analysed 3 photo(s) into survey #1", 3 photos, 1528 defects, worst severity 82.6. The database holds three inspections (RIP-20261211-00007/8/9) linked to survey 1 with positions 1-3. The counts come from the smoke checkpoint on synthetic images, so they prove the grouping and the summary arithmetic, not the model |
 | Survey summary source | Unit tested against records written through `save_inspection`: only the survey's own inspections are counted, per-class and per-severity counts match, the worst photo is the highest severity score, and an unnamed survey is refused |
-| Threshold page, real data | Browser test with a sweep produced by `eval/threshold_sweep.py`: the chart draws, the page prints which weights and dataset produced it, and it warns that the best measured F1 (0.0575 at confidence 0.05) sits at a different threshold than the one in use (0.25) |
+| Threshold page, real data | Browser test with a sweep produced by `eval/threshold_sweep.py`: the chart draws, the page prints which weights and dataset produced it, and it warns that the best measured F1 (0.0575 at confidence 0.05) sits at a different threshold than the one in use (0.25). The sweep file behind that session is **not committed**, so this row cannot say which checkpoint produced it, and 0.0575 is not a figure for `weights/best.pt` until the sweep is re-run on it |
 | Threshold sweep correctness | A first version called `val()` once per threshold and returned identical precision and recall for every threshold after the first, because Ultralytics reports mean precision and recall at the F1 peak. Rewritten to validate once and read the measured precision-recall curve at each threshold; the values now differ per threshold, and mAP is reported once because it does not depend on the threshold |
-| Model card generation | `python eval/model_card.py` writes `docs/MODEL_CARD.md` from the artifacts. With the smoke run present it reports the real training arguments (yolov8n, 1 epoch, 320 px, cpu); the dataset report, RDD evaluation and Egyptian transfer sections read **Not measured** because those files do not exist in this checkout |
+| Model card generation | `python eval/model_card.py` writes `docs/MODEL_CARD.md` from the artifacts. When the only `args.yaml` it can find is the smoke run's, it labels those values as the smoke run's and states that they are not the shipped model's settings: yolov8n, 1 epoch, 320 px and cpu are the smoke run's numbers, not the trained checkpoint's, whose own arguments are not in the repository. Sections whose source file is missing read **Not measured** |
 | Model card honesty | Unit tested: missing sources produce "Not measured" sections, and a metrics file that exists is reproduced with its values, including a per-class row |
 | Desktop application | Merged unchanged from the delivered zip (27 files). Its own suite: 17 passed, 1 skipped (the skip needs an exported `desktop/models/best.onnx`). Not run here: no display and no ONNX model, so the window was never opened |
 | Test collection after the merge | Both test folders are packages named `tests`, so a bare `pytest` could not import either suite. Added `pytest.ini` with importlib import mode and `testpaths = tests`; the desktop suite runs explicitly with `pytest desktop/tests` |

@@ -8,20 +8,9 @@ Detecting and locating four classes of road damage in a still photo of a road su
 
 ## Model and training
 
-Training arguments read from `runs/smoke/smoke_run/args.yaml`:
+The model this card describes is the checkpoint committed in the repository, `weights/best.pt`: Ultralytics YOLOv8s, 640 px, sha256 `288b620ae44335e0a5b40bdcce9dfb966bb4a56a0950a7c4a156121e19ca7ea4`, produced by the Kaggle training run.
 
-| Setting | Value |
-| --- | --- |
-| model | `yolov8n.pt` |
-| epochs | `1` |
-| imgsz | `320` |
-| batch | `2` |
-| optimizer | `auto` |
-| lr0 | `0.01` |
-| patience | `0` |
-| device | `cpu` |
-| data | `/tmp/rdd_yolo/data.yaml` |
-| seed | `0` |
+The training arguments of the run that produced the shipped checkpoint are not in this repository: the Kaggle run's own `args.yaml` was not committed, so nothing here prints its epochs, batch size or learning rate. What that run recorded about the model is in `eval/results/metrics.json` (`model`: `Ultralytics YOLOv8s, 640 px`).
 
 ## Data it was trained on
 
@@ -53,7 +42,7 @@ Per class:
 
 ## Confidence threshold
 
-Measured sweep over 7 thresholds on split `val`. Best F1 was 0.0575 at confidence 0.05. The full curve is on the Threshold trade-off page.
+_Not measured yet: the file this section reads does not exist in this checkout._
 
 ## Transfer to Egyptian roads
 

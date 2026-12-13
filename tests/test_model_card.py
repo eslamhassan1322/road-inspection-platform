@@ -45,3 +45,78 @@ def test_measured_metrics_appear_verbatim():
     )
     assert "0.4000" in card  # map50 as written, not rounded into something else
     assert "| D40 | 0.6000 | 0.3000 | 0.5000 | 0.2500 |" in card
+
+
+def test_smoke_arguments_are_labelled_as_the_smoke_run():
+    """A smoke args.yaml must never be printed as if it were the shipped model's settings."""
+    folder = Path(tempfile.mkdtemp())
+    run = folder / "smoke_run"
+    (run / "weights").mkdir(parents=True)
+    (run / "args.yaml").write_text("model: yolov8n.pt\nepochs: 1\nimgsz: 320\n", encoding="utf-8")
+    metrics = folder / "metrics.json"
+    metrics.write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-12-12",
+                "model": "Ultralytics YOLOv8s, 640 px",
+                "weights": "weights/best.pt",
+                "weights_sha256": "288b620a",
+                "overall": {"map50": 0.5682, "map50_95": 0.2838},
+            }
+        ),
+        encoding="utf-8",
+    )
+    card = build(
+        weights=run / "weights" / "best.pt",
+        metrics_path=metrics,
+        sweep_path=folder / "missing.json",
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+    )
+    assert "not the shipped model's settings" in card
+    assert "Ultralytics YOLOv8s, 640 px" in card
+    assert "`weights/best.pt`" in card
+
+
+def test_missing_training_arguments_do_not_fall_back_to_a_model_claim():
+    """With no args.yaml, the card says the arguments are not in the repository, and prints none."""
+    folder = Path(tempfile.mkdtemp())
+    metrics = folder / "metrics.json"
+    metrics.write_text(
+        json.dumps({"model": "Ultralytics YOLOv8s, 640 px", "weights_sha256": "288b620a", "overall": {"map50": 0.5682}}),
+        encoding="utf-8",
+    )
+    card = build(
+        weights=folder / "weights" / "best.pt",
+        metrics_path=metrics,
+        sweep_path=folder / "missing.json",
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+    )
+    assert "training arguments of the run that produced the shipped checkpoint are not in this repository" in card
+    assert "yolov8n" not in card
+
+
+def test_a_sweep_on_other_weights_is_not_called_the_models_f1():
+    folder = Path(tempfile.mkdtemp())
+    sweep = folder / "sweep.json"
+    sweep.write_text(
+        json.dumps(
+            {
+                "weights": "runs/smoke/smoke_run/weights/best.pt",
+                "split": "val",
+                "rows": [{"conf": 0.05}],
+                "best_f1": 0.0575,
+                "best_f1_conf": 0.05,
+            }
+        ),
+        encoding="utf-8",
+    )
+    card = build(
+        weights=None,
+        metrics_path=folder / "missing.json",
+        sweep_path=sweep,
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+    )
+    assert "names a different weights path" in card

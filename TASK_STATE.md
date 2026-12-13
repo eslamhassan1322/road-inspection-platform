@@ -1097,7 +1097,7 @@ exists for it.
 | 0 | Channel-order fix | Tested | `tests/test_inference_channels.py`; browser run matched a direct library call exactly |
 | 0 | Desktop merged | Tested | `pytest desktop/tests` 17 passed, 1 skipped; window never opened here |
 | 0 | Web application | Verified | Every page opened in a browser, screenshots in the testing report |
-| 0 | Real training and evaluation | Not Started | No real weights exist, so no real metric exists |
+| 0 | Real training and evaluation | In Progress | The Kaggle run's YOLOv8s checkpoint is committed at `weights/best.pt` (22,520,938 bytes, sha256 `288b620a...`) and its own test-split evaluation is in `eval/results/metrics.json`. Missing: the run's own training artifacts, and a re-measurement of that checkpoint in this repository |
 | 0 | Android verified, PT/TFLite parity | Not Started | Android lives with another agent; no TFLite export |
 | 1 | GPS and GIS | Tested | Map, density grid, districts, GeoJSON, provenance table; unit tests for parsing, validation, grid and export |
 | 1 | Road Condition Index | Tested | `tests/test_rci.py`; page browser-tested |
@@ -1165,7 +1165,7 @@ exists for it.
 
 ### Stage 3 - Model development (partly done)
 - Training script, configs, smoke mode: built and executed on CPU for one epoch.
-- **Real fine-tuning: not done here.** Requires your GPU run on Kaggle.
+- **Real fine-tuning: done on Kaggle, not in this repository.** The run's checkpoint is committed at `weights/best.pt`; its own `args.yaml` was not committed, so no document here prints its epochs or batch size.
 
 ### Stage 2 - Dataset preparation (done)
 - Verify, convert, per-country three-way split, `data.yaml`, class distribution

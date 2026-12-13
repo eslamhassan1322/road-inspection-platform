@@ -1,8 +1,10 @@
 # Academic documentation
 
 The eighteen sections the specification asks for. Where a number depends on a
-training run that has not happened yet, the text says *[your result]* instead of
-containing a plausible-looking figure. Nothing here is invented.
+run that was not made in this environment, the text says *[your result]* instead of
+containing a plausible-looking figure. The Kaggle run's own evaluation of its
+checkpoint is recorded, with its provenance, in `eval/results/metrics.json`, and
+section 12 is where the result you re-run here goes. Nothing here is invented.
 
 ---
 
@@ -166,8 +168,12 @@ configuration is easier to defend than a table of trials.
 - The run folder holds `weights/best.pt`, `weights/last.pt`, `results.csv`
   (one row of metrics per epoch), `args.yaml` and the training plots.
 - **Training was not run in the environment that built this repository** (no
-  GPU). Your run produces the numbers; the repository contains no training
-  result of its own.
+  GPU). It was run on Kaggle, and that run's checkpoint is committed at
+  `weights/best.pt` with its size and sha256 in `weights/README.md`. The numbers
+  it reported for itself are in `eval/results/metrics.json`, marked there as the
+  run's own rather than a re-measurement here, and its training arguments were
+  not committed. Re-evaluating that checkpoint in this repository is what
+  produces a number this repository can stand behind on its own.
 
 ## 12. Model Evaluation
 
@@ -186,6 +192,12 @@ curve from the validation run, and writes `metrics_table.md` for direct pasting.
 
 **Overall result:** *[your result]* - run the evaluation and paste the table.
 **Per-class result:** *[your result]* - from the same table.
+
+What the Kaggle run reported for `weights/best.pt` on the test split, recorded in
+`eval/results/metrics.json`: mAP@0.5 0.5682, mAP@0.5:0.95 0.2838, and per class
+mAP@0.5 D00 0.5961, D10 0.5550, D20 0.6641, D40 0.4578. Those are that run's own
+numbers, not a measurement made here; precision and recall were not supplied with
+them, so they stay blank until you re-run the evaluation on this checkpoint.
 
 Do not fill these in from memory, from a tutorial, or from another paper. A
 number that cannot be reproduced from a run of this code does not belong in the
