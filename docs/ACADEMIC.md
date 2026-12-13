@@ -488,6 +488,53 @@ evidence that three inspections on two days is the right threshold. That number 
 project's own minimum, chosen so that a single visit cannot pass as a road's condition;
 limitation 12 records that it is not validated.
 
+## 13j. The dataset quality gate: numbers about the data
+
+A detection metric measures the model. It says nothing about the data the model was
+trained and scored on, and every one of those properties can silently flatter or destroy
+a result: one class with ten examples, images so small that damage is a few pixels wide,
+the same frame in training and in test, a box outside its image, or a label set that
+covers two of the four classes the model predicts. ``data/quality_gate.py`` measures
+those and applies a floor to each.
+
+**What it measures.**
+
+- *Class balance*: instances and images per class per split, images with a label file and
+  no boxes, and the majority-to-minority instance ratio.
+- *Resolution*: the short side of every image, the distinct sizes, and the share below
+  the floor.
+- *Duplicates*: a 64-bit difference hash proposes candidate pairs, and a 32x32
+  correlation confirms them. The two stages matter: at 8x8 two unrelated roads often hash
+  within a few bits of each other, because most of a road photo is road. Exact duplicates
+  (same bytes) and the same picture saved twice are reported separately, and a duplicate
+  that straddles a split is treated as leakage, because a frame the model trained on is
+  then being scored in test.
+- *Labels*: boxes outside the image, zero-size and sub-threshold boxes, class ids outside
+  the list, unparseable lines, one box annotated twice, boxes covering most of the frame,
+  images with no label file, and label files with no image.
+- *Class mapping*: how the dataset's own classes line up with the model's four, which
+  model classes have no ground truth here, and how many instances come from a source
+  class that maps onto more than one model class (a generic crack covering D00, D10 and
+  D20, whose union rule has to be stated beside every number).
+
+**What it does not measure.** Whether a box sits on real damage. That needs eyes, so the
+gate produces a fixed, seeded sample of images and a contact sheet with the boxes drawn,
+and the report says the human step is owed rather than done.
+
+**What it would reject, and why.** A reject is a defect, not a preference: byte-identical
+images, a duplicate across splits, an image with no label file, an invalid box, a class id
+outside the list, a split whose classes are more than eight to one apart, or a dataset
+with no images. Warnings are facts a person should see but not defects: a class with no
+ground truth, small images, small splits, one box annotated twice. The gate names the
+files in every case, so the fix is a list rather than an investigation.
+
+**Run on the Egyptian export** (`docs/DATASET_QUALITY.md` has the full table), the gate
+reported 1,349 images and 3,131 boxes, no invalid boxes, no missing label files, an
+imbalance ratio of 1.03, and one pair of images that are the same picture saved twice
+inside `test`. It also reported the two facts that decide how the set may be used: D10 and
+D20 have no ground truth at all, and 1,542 boxes (49% of the set) come from the single
+`Crack` class, which the evaluation rule spreads over D00, D10 and D20.
+
 ## 14. Results and Discussion
 
 What has been demonstrated:
@@ -559,7 +606,13 @@ What has not been demonstrated and must be measured by you:
     validated: nothing in this project measures how many visits a road needs before its
     index agrees with a surveyor's rating. It is a floor that stops one afternoon
     becoming a road's condition, and the interface prints it wherever the score appears.
-12. **Not a substitute for professional assessment.** The platform supports
+12. **The dataset quality floors are this project's own**, not a standard: 30 images per
+    split, 20 instances per class, an 8:1 class ratio, 640 px short side, a 6-bit hash
+    with a 0.98 correlation to confirm a near duplicate, and the label geometry limits in
+    `data/quality_gate.py`. They are chosen to be defensible for one developer's dataset.
+    Nothing here validates them against an external benchmark, and a dataset that passes
+    the gate is not certified good, only not obviously broken.
+13. **Not a substitute for professional assessment.** The platform supports
    preventive maintenance; it does not replace engineering judgement.
 
 ## 16. Future Work

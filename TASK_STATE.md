@@ -2,6 +2,61 @@
 
 Updated after every major stage. Newest entry first.
 
+## The dataset quality gate: numbers about the data (2026-12-13)
+
+The audit's dataset-quality item, taken as the project owner's pick #1. The question it
+answers is "how do you know your data is any good", and the answer has to be numbers
+rather than a checklist.
+
+**What was wrong.** The pipeline verified images and labels and printed a class
+distribution, and that was the whole answer. Nothing measured the majority-to-minority
+ratio, the resolution actually handed to the model, whether the same frame appeared twice
+or in two splits, whether boxes were valid, or which of the model's four classes the
+dataset could speak to at all.
+
+**What it is now.** `data/quality_gate.py`, one command over any YOLO dataset (both the
+standard `images/<split>` layout and this project's `<split>/images` one):
+
+* class balance per split and per class, the imbalance ratio, images with an empty label
+  file, and classes with no ground truth;
+* resolution: short side min/median/max, distinct sizes, share below the floor;
+* duplicates in two stages - a 64-bit difference hash proposes candidate pairs, a 32x32
+  correlation confirms them - separating byte-identical files, the same picture saved
+  twice, and near duplicates within a split (expected for video frames) from near
+  duplicates *across* splits (leakage, rejected);
+* label geometry and pairing: boxes outside the image, zero-size and sub-threshold boxes,
+  class ids outside the list, unparseable lines, one box annotated twice, whole-frame
+  boxes, images without a label file, label files without an image;
+* class mapping against D00/D10/D20/D40, including how many instances come from a source
+  class that maps onto more than one model class, which is the union rule that has to be
+  printed beside every Egyptian number;
+* a fixed, seeded human sample and a contact sheet with the boxes drawn, because whether
+  a box sits on damage is not a machine check, and the report says that step is owed.
+
+Every check carries a severity, the report lists what the gate would reject and why, and
+the command exits non-zero when a check rejects, so it can gate a script. It reads only:
+`tests/test_quality_gate.py` asserts that no file in the dataset changes.
+
+**Run on the Egyptian export** (1,349 images, 3,131 boxes): verdict warn. No invalid
+boxes, no missing labels, imbalance 1.03, resolution uniformly 640x640, no cross-split
+near duplicates after the correlation step, and **one pair of images in `test` that are
+the same picture saved twice** - a frozen stretch of one video, which the export's
+source-frame deduplication could not see because the two frames carry different numbers.
+D10 and D20 have no ground truth, which the report states instead of leaving a reader to
+assume four classes were measured.
+
+**Run on the synthetic RDD-shaped export** (21 images, 39 boxes, four classes): warn, with
+every split and every class under the instance floor, which is exactly what a smoke set
+should say.
+
+**The floors** are this project's own: 30 images per split, 20 instances per class, 8:1
+imbalance, 640 px short side, and the label geometry limits. They are recorded as
+limitation 12 in `docs/ACADEMIC.md` and printed in every report.
+
+**Not measured:** whether the floors are the right ones, and whether the labels are
+correct. The gate cannot tell a box on a pothole from a box on a shadow; that is what the
+human sample is for, and on this dataset it has not been done yet.
+
 ## Frame, survey and road: what a score is made of (2026-12-13)
 
 The audit's Road Condition Index item, taken from the shortlist the project owner

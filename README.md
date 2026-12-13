@@ -24,7 +24,7 @@ log line or a coordinate. Where something was not measured, the documents say
 
 | Folder | What it does |
 | --- | --- |
-| `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `make_synthetic.py`, which builds a fake dataset for testing, plus the Egyptian export and its dataset card. Plus the Kaggle notebook. |
+| `data/` | Turns a raw RDD2022 download (Pascal VOC XML) into a YOLO dataset: verify, convert, split per country, write `data.yaml`, report class distribution. Plus `quality_gate.py`, which scores a finished YOLO dataset on class balance, resolution, duplicates, label geometry and class mapping, and says what it would reject. Plus `make_synthetic.py`, which builds a fake dataset for testing, plus the Egyptian export and its dataset card. Plus the Kaggle notebook. |
 | `train/` | Fine-tunes a pretrained YOLO model, driven by a YAML config, writing runs to a predictable path. Has a documented smoke mode. |
 | `eval/` | Precision, recall, F1, mAP@0.5, mAP@0.5:0.95 overall and per class, confusion matrix, PR curve, and a markdown table you can paste into the report. |
 | `api/` | The REST API: FastAPI over the same inference, severity, storage and report code the web app uses. Key-based access, a `/docs` page, and tests. See [docs/API.md](docs/API.md). |

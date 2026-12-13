@@ -93,6 +93,12 @@ two source classes onto this project's four classes, and splits by source video.
   of the source export, not of the resize.
 - Labels are third-party. A spot check of twelve labelled images showed boxes on
   real road damage, but label noise is not quantified.
+- **One duplicated picture in `test`.** `IMG_3998-1-_MOV-0261_jpg.jpg` and
+  `IMG_3998-1-_MOV-0265_jpg.jpg` are the same picture saved twice (identical hash,
+  different bytes: a frozen stretch of one video whose two frames carry different
+  numbers). Drop one of the pair before quoting a test count: 139 images are 138
+  distinct pictures. Found by `data/quality_gate.py`; the full run is in
+  `docs/DATASET_QUALITY.md`.
 - The Egyptian roads here are a convenience sample of Cairo/Giza drives from one
   person's phone, not a survey sample of Egyptian roads.
 - Two classes only. D10 and D20 have no Egyptian ground truth at all, so nothing

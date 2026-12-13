@@ -7,11 +7,11 @@ Environment: Linux container, Python 3.10.12, 1 vCPU, 2 GB RAM, **no GPU**.
 Versions used: torch 2.14.1+cpu, ultralytics 8.4.234, streamlit 1.65.0,
 reportlab 3.6.8, opencv 5.1.0.
 
-## 1. Unit tests - 276 passed
+## 1. Unit tests - 305 passed
 
 ```
 python -m pytest tests -q
-276 passed, 3 warnings in 8.3s
+305 passed, 3 warnings in 8.6s
 ```
 
 The count grows with the suite: 106 of these were the web application's tests before the
@@ -147,7 +147,7 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests | `python -m pytest tests -q` - 276 passed, 3 warnings, 8.3 s (count as of the frame/survey round) |
+| Unit tests | `python -m pytest tests -q` - 305 passed, 3 warnings, 8.6 s (count as of the dataset-quality round) |
 | Streamlit renders after the pipeline refactor | Headless AppTest on `app/streamlit_app.py`: dashboard and the New inspection page both ran with **0 exceptions**, the Road image uploader present, sidebar navigation intact |
 | Video tracking, two potholes in one clip | 2 distinct defects, each seen in 3 frames, first and last frame recorded |
 | Video tracking, one pothole across 20 frames | 1 distinct defect, 20 frames seen - not 20 defects |
@@ -167,6 +167,9 @@ Run on the same container, with the trained checkpoint committed in `weights/`.
 | Confidence bands | 12 unit tests in `tests/test_confidence_band.py`: the thresholds, the CSV column, the PDF, and the "not a risk score" note |
 | PDF carries the fix | The printed report reads `30.050000, 31.240000, from the device, accuracy 6.0 m, precise, fixed at 2026-12-13T01:00:00Z` |
 | Score levels, unit tests | 15 tests in `tests/test_rci_levels.py`: two exact pre-change scores are pinned (99.4 and 31.2) so the formula cannot drift, a frame score equals the road score over the same single record, coverage counts inspections/days/span/surveys, 1 photo and 2 inspections and 3-on-one-day all stay provisional, 3 on 2 days is a road score, a malformed timestamp does not invent a day, the three labels are distinct, and the teaching sentence contains no apology |
+| Dataset quality gate, unit tests | 29 tests in `tests/test_quality_gate.py`: a clean four-class set passes and a 30-per-split 640 px set passes on the shipped floors; a class with no ground truth is named; a 20:1 split is rejected; an empty label file, a missing label file, a box outside the image, a zero-width box, an out-of-range class id and an unparseable line are each rejected with the file named; a box annotated twice is a warning; small images are a warning; byte-identical files, the same picture saved twice, and a duplicate across splits are rejected while two different roads are not; the union rule counts instances; a mapping naming nothing in the dataset is a configuration error; the report is deterministic, the human sample is a fixed set, and the dataset is byte-for-byte unchanged after a run |
+| Dataset quality gate, on the Egyptian export | `python data/quality_gate.py --dataset /tmp/egypt_yolo --mapping "D00=D00+D10+D20,D40=D40"`: 1,349 images, 3,131 boxes, **verdict warn**, 0 invalid boxes, 0 missing label files, imbalance 1.03, resolution 640 px throughout, **1 pair of images that are the same picture saved twice** in `test`, 0 near-duplicate pairs across splits, D10/D20 unsupported, 1,542 boxes under the union rule. Report and contact sheet at `docs/DATASET_QUALITY.md` |
+| Dataset quality gate, on the synthetic export | 21 images, 39 boxes, four classes, verdict **warn**: every split and class under the instance floor, every image under the 640 px floor |
 | Score levels, headless page | Driven headlessly on a seeded database (one road with 1 photo, one with 3 photos on 2 days): 19 pages, **0 exceptions**; the page printed `1 of 2 road scores are provisional` with the reason, the ranking table carried `score type` = `provisional road score` / `road score` and `evidence` = `1 photo on 1 day` / `3 photos on 2 days`, and the levels section put `road score: every inspection of that road` (91.0) next to `frame score: one photo (inspection 1)` (91.0) |
 
 Not tested: the video page in a browser (its summary and storage were exercised
