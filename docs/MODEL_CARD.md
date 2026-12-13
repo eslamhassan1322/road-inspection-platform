@@ -75,13 +75,26 @@ The weakest class is D40 (Pothole): mAP@0.5 0.4578, mAP@0.5:0.95 0.1963, the low
 
 ## Confidence threshold
 
-_Not measured yet: the file this section reads does not exist in this checkout._
+_No threshold sweep is committed in this checkout: `eval/results/threshold_sweep.json` is absent, so this card prints no measured trade-off curve and invents none. The Threshold trade-off page draws the curve from that file when it exists._
+
+The application's operating point is a confidence of 0.25 (`app/config.py`, `DEFAULT_CONF`). The figures in the section above were measured at a confidence floor of 0.001 and IoU 0.6, the evaluation protocol. A precision or recall at the application's default is therefore a different number, and this card does not state one, because nobody has measured it.
 
 ## Transfer to Egyptian roads
 
-_Not measured yet: the file this section reads does not exist in this checkout._
+Measured on the held-out Egyptian test split: 139 images, 326 ground-truth boxes, split by source video so that the test videos appear in neither train nor val.
 
-RDD2022 contains almost no Egyptian imagery. Until the labelled Egyptian set is evaluated, no transfer claim can be made for Egyptian roads.
+| Group | Shipped RDD2022 checkpoint, AP@0.5 | Egyptian fine-tune, AP@0.5 |
+| --- | --- | --- |
+| crack | 0.0748 | 0.3904 |
+| pothole | 0.0369 | 0.5258 |
+
+Read plainly: the shipped RDD2022 checkpoint collapses on Egyptian road imagery. A fine-tune on 1,093 Egyptian images from twelve source videos lifted crack AP@0.5 from 0.0748 to 0.3904 and pothole from 0.0369 to 0.5258, on the same held-out images.
+
+**The application still serves the RDD2022 checkpoint**, `weights/best.pt`, so an Egyptian user of this build gets the first column, not the second. The fine-tune is evidence about transfer, not the shipped model.
+
+What this does not say: the Egyptian evaluation is small and narrow. It is a convenience sample from Cairo and Giza drives recorded on one contributor's phone, not a survey of Egyptian roads, so a few points of difference between runs is noise. RDD2022 itself contains almost no Egyptian imagery, which is why the first column looks the way it does.
+
+Sources: `eval/results/egyptian_transfer.json`, `eval/results/egyptian_run1_640_base.json`, and the analysis in `docs/EGYPTIAN_DOMAIN_SHIFT.md`.
 
 ## Limitations
 

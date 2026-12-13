@@ -69,6 +69,22 @@ def _find_train_args(weights: Path | None, run_dir: Path | None = None) -> Path 
     return runs[0] if runs else None
 
 
+def _default_conf() -> float | None:
+    """The application's operating point, read from the file that defines it."""
+    try:
+        text = (REPO_ROOT / "app" / "config.py").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith("DEFAULT_CONF"):
+            _, _, value = line.partition("=")
+            try:
+                return float(value.strip())
+            except ValueError:
+                return None
+    return None
+
+
 def _per_class_rows(metrics: dict | None) -> list[tuple[str, dict]]:
     """Per-class rows as (name, row), whether the file stores them as a dict or a list."""
     per_class = (metrics or {}).get("per_class") or {}
@@ -84,12 +100,16 @@ def build(
     dataset_report: Path | None = None,
     egyptian_path: Path | None = None,
     run_dir: Path | None = None,
+    egyptian_transfer_path: Path | None = None,
+    egyptian_finetune_path: Path | None = None,
 ) -> str:
     """Return the model card as markdown, built from whatever exists."""
     metrics_path = metrics_path or REPO_ROOT / "eval" / "results" / "metrics.json"
     sweep_path = sweep_path or REPO_ROOT / "eval" / "results" / "threshold_sweep.json"
     dataset_report = dataset_report or REPO_ROOT / "data" / "yolo" / "dataset_report.md"
     egyptian_path = egyptian_path or REPO_ROOT / "eval" / "results" / "egyptian_metrics.json"
+    egyptian_transfer_path = egyptian_transfer_path or REPO_ROOT / "eval" / "results" / "egyptian_transfer.json"
+    egyptian_finetune_path = egyptian_finetune_path or REPO_ROOT / "eval" / "results" / "egyptian_run1_640_base.json"
     run_dir = Path(run_dir) if run_dir is not None else RUN_DIR
 
     metrics = _read_json(metrics_path)
@@ -330,12 +350,88 @@ def build(
                 "shipped model when `eval/threshold_sweep.py` is re-run on `weights/best.pt` and its file says so."
             )
     else:
-        add(NOT_MEASURED)
+        add(
+            "_No threshold sweep is committed in this checkout: `eval/results/threshold_sweep.json` is absent, so this "
+            "card prints no measured trade-off curve and invents none. The Threshold trade-off page draws the curve "
+            "from that file when it exists._"
+        )
+    operating = _default_conf()
+    if metrics and operating is not None:
+        add("")
+        add(
+            f"The application's operating point is a confidence of {operating} (`app/config.py`, `DEFAULT_CONF`). "
+            "The figures in the section above were measured at "
+            + (f"a confidence floor of {metrics['conf_threshold']}" if metrics.get("conf_threshold") is not None else "a lower confidence floor")
+            + (f" and IoU {metrics['iou_threshold']}" if metrics.get("iou_threshold") is not None else "")
+            + ", the evaluation protocol. A precision or recall at the application's default is therefore a different "
+            "number, and this card does not state one, because nobody has measured it."
+        )
     add("")
 
     add("## Transfer to Egyptian roads")
     add("")
-    if egyptian:
+    base_path = Path(egyptian_transfer_path)
+    tuned_path = Path(egyptian_finetune_path)
+    base = _read_json(base_path)
+    tuned = _read_json(tuned_path)
+    if base or tuned:
+        base_groups = (base or {}).get("groups") or {}
+        tuned_test = (tuned or {}).get("test") or {}
+        test_images = (base or {}).get("images") or (tuned or {}).get("test_images")
+        boxes = sum(
+            int(group.get("gt_boxes") or 0)
+            for group in base_groups.values()
+            if isinstance(group, dict)
+        ) or sum(int(row.get("gt_boxes") or 0) for row in tuned_test.values() if isinstance(row, dict))
+        if test_images:
+            add(
+                f"Measured on the held-out Egyptian test split: {test_images} images"
+                + (f", {boxes} ground-truth boxes" if boxes else "")
+                + ", split by source video so that the test videos appear in neither train nor val."
+            )
+            add("")
+        add("| Group | Shipped RDD2022 checkpoint, AP@0.5 | Egyptian fine-tune, AP@0.5 |")
+        add("| --- | --- | --- |")
+        for group in ("crack", "pothole"):
+            base_row = base_groups.get(group) or {}
+            tuned_row = tuned_test.get(group) or {}
+            if base_row.get("ap50") is None and tuned_row.get("ap50") is None:
+                continue
+            add(
+                f"| {group} | "
+                + (f"{base_row['ap50']:.4f}" if base_row.get("ap50") is not None else "not measured")
+                + " | "
+                + (f"{tuned_row['ap50']:.4f}" if tuned_row.get("ap50") is not None else "not measured")
+                + " |"
+            )
+        add("")
+        add(
+            "Read plainly: the shipped RDD2022 checkpoint collapses on Egyptian road imagery. "
+            + (
+                f"A fine-tune on {(tuned or {}).get('train_list', {}).get('train_images', 0):,} Egyptian images from twelve "
+                "source videos lifted crack AP@0.5 from "
+                f"{base_groups.get('crack', {}).get('ap50', 0):.4f} to {tuned_test.get('crack', {}).get('ap50', 0):.4f} and pothole "
+                f"from {base_groups.get('pothole', {}).get('ap50', 0):.4f} to {tuned_test.get('pothole', {}).get('ap50', 0):.4f}, "
+                "on the same held-out images."
+                if tuned_test and base_groups else ""
+            )
+        )
+        add("")
+        add(
+            "**The application still serves the RDD2022 checkpoint**, `weights/best.pt`, so an Egyptian user of this "
+            "build gets the first column, not the second. The fine-tune is evidence about transfer, not the shipped "
+            "model."
+        )
+        add("")
+        add(
+            "What this does not say: the Egyptian evaluation is small and narrow. It is a convenience sample from "
+            "Cairo and Giza drives recorded on one contributor's phone, not a survey of Egyptian roads, so a few "
+            "points of difference between runs is noise. RDD2022 itself contains almost no Egyptian imagery, which is "
+            "why the first column looks the way it does."
+        )
+        add("")
+        add(f"Sources: `{_display(base_path)}`, `{_display(tuned_path)}`, and the analysis in `docs/EGYPTIAN_DOMAIN_SHIFT.md`.")
+    elif egyptian:
         add(f"Source: `{_display(egyptian_path)}`.")
         add("")
         add("```json")
@@ -344,7 +440,7 @@ def build(
     else:
         add(NOT_MEASURED)
         add("")
-        add("RDD2022 contains almost no Egyptian imagery. Until the labelled Egyptian set is evaluated, no transfer claim can be made for Egyptian roads.")
+        add("RDD2022 contains almost no Egyptian imagery, and no Egyptian evaluation is committed in this checkout, so no transfer claim is made here.")
     add("")
 
     add("## Limitations")

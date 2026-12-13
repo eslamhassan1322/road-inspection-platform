@@ -20,8 +20,13 @@ def test_missing_sources_are_reported_as_not_measured():
         dataset_report=empty / "report.md",
         egyptian_path=empty / "egyptian.json",
         run_dir=empty / "no_run",
+        egyptian_transfer_path=empty / "transfer.json",
+        egyptian_finetune_path=empty / "finetune.json",
     )
-    assert card.count("Not measured") >= 4
+    # The dataset, the metrics and the transfer sections must each say so rather than print a number.
+    assert card.count("Not measured") >= 3
+    assert "no Egyptian evaluation is committed in this checkout" in card
+    assert "No threshold sweep is committed in this checkout" in card
     assert "## Limitations" in card
 
 
@@ -196,3 +201,72 @@ def test_the_dataset_section_reads_the_runs_own_dataset_files():
     assert "26,863 train / 5,761 val / 5,761 test" in card
     assert "10,705 boxes carrying a class name outside the four-class scheme were dropped" in card
     assert "D00 26,016, D10 11,830, D20 10,616, D40 6,544" in card
+
+
+def test_egyptian_transfer_states_the_measured_result_and_its_limits():
+    """The transfer section must report the Egyptian numbers, not a promise to measure them later."""
+    folder = Path(tempfile.mkdtemp())
+    base = folder / "transfer.json"
+    base.write_text(
+        json.dumps(
+            {
+                "images": 139,
+                "groups": {
+                    "crack": {"gt_boxes": 172, "ap50": 0.0748},
+                    "pothole": {"gt_boxes": 154, "ap50": 0.0369},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    tuned = folder / "finetune.json"
+    tuned.write_text(
+        json.dumps(
+            {
+                "test_images": 139,
+                "train_list": {"train_images": 1093},
+                "test": {
+                    "crack": {"gt_boxes": 172, "ap50": 0.3904},
+                    "pothole": {"gt_boxes": 154, "ap50": 0.5258},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    card = build(
+        weights=None,
+        run_dir=folder / "no_run",
+        metrics_path=folder / "missing.json",
+        sweep_path=folder / "missing.json",
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+        egyptian_transfer_path=base,
+        egyptian_finetune_path=tuned,
+    )
+    assert "139 images" in card
+    assert "326 ground-truth boxes" in card
+    assert "| crack | 0.0748 | 0.3904 |" in card
+    assert "| pothole | 0.0369 | 0.5258 |" in card
+    assert "The application still serves the RDD2022 checkpoint" in card
+    assert "one contributor's phone" in card
+
+
+def test_the_confidence_section_names_the_operating_point_instead_of_a_blank():
+    folder = Path(tempfile.mkdtemp())
+    metrics = folder / "metrics.json"
+    metrics.write_text(
+        json.dumps({"conf_threshold": 0.001, "iou_threshold": 0.6, "overall": {"map50": 0.5682}}),
+        encoding="utf-8",
+    )
+    card = build(
+        weights=None,
+        run_dir=folder / "no_run",
+        metrics_path=metrics,
+        sweep_path=folder / "missing.json",
+        dataset_report=folder / "missing.md",
+        egyptian_path=folder / "missing2.json",
+        egyptian_transfer_path=folder / "t.json",
+        egyptian_finetune_path=folder / "f.json",
+    )
+    assert "operating point is a confidence of 0.25" in card
+    assert "confidence floor of 0.001 and IoU 0.6" in card
