@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
-from app import styles
+from app import design as styles
 from app import risk, seeded
 
 # The ranking numbers are long enough that the reason has to be short in a table cell, but

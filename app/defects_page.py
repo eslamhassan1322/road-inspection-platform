@@ -17,7 +17,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app import database, defects, geo, styles, ui
+from app import database, defects, design as styles, geo, ui
 from app.inference import class_description
 
 STATUS_ORDER = list(defects.STATUSES)

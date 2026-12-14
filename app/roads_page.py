@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import database, geo, progress, severity, styles
+from app import database, design as styles, geo, progress, severity
 
 
 def _between_passes_section(segments: list[dict]) -> None:

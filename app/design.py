@@ -23,6 +23,10 @@ from __future__ import annotations
 
 from string import Template
 
+# Which revision of the design system a running deployment actually loaded. Shown in the
+# sidebar so a stale deployment can be told apart from a current one by looking at a screenshot.
+DESIGN_VERSION = "2026.12.14-r1"
+
 # -- tokens -----------------------------------------------------------------
 # Colour. Ink for text, muted for secondary text, line for borders, canvas for the page
 # behind the cards, primary for the brand and the one filled action on a page.

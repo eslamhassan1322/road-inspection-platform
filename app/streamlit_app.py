@@ -70,7 +70,7 @@ from app import (  # noqa: E402
     versions,
     reports,
     severity,
-    styles,
+    design as styles,
     threshold_page,
     visualise,
 )  # noqa: E402
@@ -2309,10 +2309,20 @@ def navigation(identity: dict) -> str:
 def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
     """Navigation, model settings and a short privacy note."""
     with st.sidebar:
-        st.markdown(
-            styles.brand_html(tr("Road Inspection"), tr("Road damage inspection and maintenance triage")),
-            unsafe_allow_html=True,
-        )
+        _brand = getattr(styles, "brand_html", None)
+        if _brand is not None:
+            st.markdown(
+                _brand(tr("Road Inspection"), tr("Road damage inspection and maintenance triage")),
+                unsafe_allow_html=True,
+            )
+        else:
+            # A deployment can load a design module older than this file. Losing the styling is
+            # survivable; a red AttributeError in front of a committee is not.
+            st.markdown(f"### {tr('Road Inspection')}")
+            st.caption(tr("Road damage inspection and maintenance triage"))
+        # Which revision of the design system this process actually loaded: readable from a
+        # screenshot, so a stale deployment is told apart from a current one without a traceback.
+        st.caption(f"build {getattr(styles, 'DESIGN_VERSION', 'unknown')}")
         language = st.selectbox(
             tr("Language"),
             list(i18n.LANGUAGES),

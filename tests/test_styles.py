@@ -7,7 +7,7 @@ sentence telling a reader what to do first.
 
 from __future__ import annotations
 
-from app import styles
+from app import design as styles
 
 
 def test_the_stylesheet_carries_the_tokens_and_hides_streamlit_chrome():

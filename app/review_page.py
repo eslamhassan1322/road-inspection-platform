@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import styles
+from app import design as styles
 
 from app import database
 from data.rdd_classes import CLASS_CODES
