@@ -2256,9 +2256,10 @@ def identity_panel() -> dict:
 
 
 NAV_GROUPS = (
+    ("Overview", ("Dashboard",)),
     ("Inspect", ("New inspection", "Camera snapshot", "Survey mode", "Video (optional)",
                  "Labelling (Egyptian set)", "Live camera (optional)")),
-    ("Roads", ("Dashboard", "Map and location", "Road condition index", "Road trends", "Roads and segments")),
+    ("Roads", ("Map and location", "Road condition index", "Road trends", "Roads and segments")),
     ("Defects and risk", ("Defect register", "Review", "Risk alerts", "Risk ranking")),
     ("Records and analysis", ("Analytics", "History", "Reports")),
     ("Settings", ("Threshold trade-off", "Model card", "Backup and sync")),
@@ -2322,21 +2323,33 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         page = navigation(identity)
 
         st.divider()
-        st.markdown("#### " + tr("Model and detection settings"))
-        st.caption(tr("What the detector loads, and how it decides what counts as a detection."))
-        weights_override = st.text_input(
-            tr("Weights path"),
-            value="",
-            placeholder="auto-detect",
-            help="Leave empty to use runs/train/road_damage/weights/best.pt, or any best.pt the app can find.",
-        )
-        device_label = st.selectbox(tr("Device"), ["auto", "cpu", "cuda:0"], help="'auto' lets Ultralytics choose a GPU when there is one.")
-        imgsz = st.select_slider(tr("Inference image size"), options=[320, 416, 512, 640, 800, 1024], value=config.DEFAULT_IMGSZ)
-        conf = st.slider(tr("Confidence threshold"), 0.05, 0.95, config.DEFAULT_CONF, 0.05,
-                         help="Detections below this confidence are discarded.")
-        iou = st.slider(tr("NMS IoU threshold"), 0.10, 0.90, config.DEFAULT_IOU, 0.05,
-                        help="Overlapping boxes above this overlap are merged.")
+        with st.expander(tr("Model and detection settings"), expanded=False):
+            st.caption(tr("What the detector loads, and how it decides what counts as a detection."))
+            weights_override = st.text_input(
+                tr("Weights path"),
+                value="",
+                placeholder="auto-detect",
+                help="Leave empty to use runs/train/road_damage/weights/best.pt, or any best.pt the app can find.",
+            )
+            device_label = st.selectbox(
+                tr("Device"), ["auto", "cpu", "cuda:0"],
+                help="'auto' lets Ultralytics choose a GPU when there is one.",
+            )
+            imgsz = st.select_slider(
+                tr("Inference image size"), options=[320, 416, 512, 640, 800, 1024], value=config.DEFAULT_IMGSZ,
+            )
+            conf = st.slider(
+                tr("Confidence threshold"), 0.05, 0.95, config.DEFAULT_CONF, 0.05,
+                help="Detections below this confidence are discarded.",
+            )
+            iou = st.slider(
+                tr("NMS IoU threshold"), 0.10, 0.90, config.DEFAULT_IOU, 0.05,
+                help="Overlapping boxes above this overlap are merged.",
+            )
 
+        # The detector is loaded on every run whatever the panel is doing, and its state is
+        # always shown: a reader has to be able to tell which weights are answering without
+        # opening a panel.
         detector = load_detector(weights_override or None, imgsz, None if device_label == "auto" else device_label)
         status = detector.status()
         if status["available"]:
@@ -2353,8 +2366,7 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
         else:
             st.warning(tr("Inference unavailable"))
 
-        st.divider()
-        muted(
+        st.caption(
             "Images stay in memory unless you ask to keep them with a record. "
             "Records are stored locally in SQLite."
         )

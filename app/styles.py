@@ -28,7 +28,7 @@ from string import Template
 # behind the cards, primary for the brand and the one filled action on a page.
 INK = "#0f172a"
 INK_SOFT = "#334155"
-MUTED = "#5b6b82"
+MUTED = "#3c4858"
 LINE = "#e2e8f0"
 LINE_STRONG = "#cbd5e1"
 SURFACE = "#ffffff"
@@ -114,9 +114,12 @@ CSS = Template("""
   .block-container h4, .block-container h5 { font-size: var(--rip-type-body); font-weight: 650;
                         margin: var(--rip-space-3) 0 var(--rip-space-1); letter-spacing: 0.01em; }
   .block-container p, .block-container li, .block-container label { font-size: var(--rip-type-body); line-height: 1.55; }
+  /* Captions carry real content on these pages - rules, caveats, what a number is not - so they
+     are a reading colour, not a faded one. A defence room projector shows the difference. */
   .block-container [data-testid="stCaptionContainer"], .block-container small {
-      font-size: var(--rip-type-small); color: var(--rip-muted); line-height: 1.5;
+      font-size: var(--rip-type-small); color: var(--rip-muted); line-height: 1.55;
   }
+  .block-container [data-testid="stCaptionContainer"] p { color: var(--rip-muted); font-size: var(--rip-type-small); }
   .block-container hr { margin: var(--rip-space-5) 0; border-color: var(--rip-line); }
 
   /* -- page header --------------------------------------------------------- */
@@ -256,29 +259,44 @@ CSS = Template("""
   }
   section[data-testid="stSidebar"] .block-container,
   section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.35rem; }
-  .rip-brand { padding: var(--rip-space-2) 0 var(--rip-space-3); border-bottom: 1px solid var(--rip-line);
-               margin-bottom: var(--rip-space-3); }
-  .rip-brand .rip-brand-name { font-size: var(--rip-type-heading); font-weight: 700; letter-spacing: -0.01em;
+  .rip-brand { padding: 0 0 0.45rem; border-bottom: 1px solid var(--rip-line); margin-bottom: 0.45rem; }
+  .rip-brand .rip-brand-name { font-size: 1rem; font-weight: 700; letter-spacing: -0.01em;
                color: var(--rip-ink); display: flex; align-items: center; gap: 0.5rem; }
-  .rip-brand .rip-brand-line { font-size: var(--rip-type-caption); color: var(--rip-muted); margin-top: 0.2rem; }
+  .rip-brand .rip-brand-line { font-size: 0.72rem; color: var(--rip-muted); margin-top: 0.1rem; line-height: 1.3; }
   .rip-nav-label {
-      font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em;
+      font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.09em;
       color: var(--rip-muted); font-weight: 700;
-      margin: var(--rip-space-4) 0 0.15rem 0.2rem;
-      padding-bottom: 0.5rem;
+      margin: 0.55rem 0 0 0.2rem;
+      /* Streamlit's next block starts a few pixels above the end of a markdown block, so the
+         label carries enough padding that its text never sits under the row below it. */
+      padding-bottom: 0.7rem;
       line-height: 1.1;
       position: relative; z-index: 1;
       border-top: 1px solid var(--rip-line);
-      padding-top: var(--rip-space-3);
+      padding-top: 0.35rem;
   }
-  .rip-nav-label:first-child { border-top: none; padding-top: 0; margin-top: var(--rip-space-2); }
+  .rip-nav-label:first-child { border-top: none; padding-top: 0; margin-top: 0.2rem; }
   /* Navigation rows: quiet until hovered, filled when they are the current page. */
   .st-key-rip-nav [data-testid="stButton"] > button {
       width: 100%; background: transparent; border: 1px solid transparent;
-      color: var(--rip-ink-soft); font-weight: 550; padding: 0.34rem 0.6rem;
-      border-radius: var(--rip-radius-sm);
+      color: var(--rip-ink-soft); font-weight: 550; padding: 0.16rem 0.55rem;
+      min-height: 1.7rem; border-radius: var(--rip-radius-sm);
       display: flex; justify-content: flex-start; align-items: center;
   }
+  .st-key-rip-nav [data-testid="stVerticalBlock"] { gap: 0.05rem; }
+  .st-key-rip-nav [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+  /* The navigation scrolls inside its own box, so the app name, the language switch and the
+     sign-out stay where they are no matter which page is open or how long the list gets. */
+  .st-key-rip-nav {
+      max-height: calc(100vh - 430px);
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 0.15rem;
+      scrollbar-width: thin;
+      scrollbar-color: var(--rip-line-strong) transparent;
+  }
+  .st-key-rip-nav::-webkit-scrollbar { width: 6px; }
+  .st-key-rip-nav::-webkit-scrollbar-thumb { background: var(--rip-line-strong); border-radius: 3px; }
   /* Streamlit centres a button's label; navigation rows read left, like a menu. */
   .st-key-rip-nav [data-testid="stButton"] > button > div,
   .st-key-rip-nav [data-testid="stButton"] > button p {
@@ -291,7 +309,7 @@ CSS = Template("""
       background: var(--rip-primary); border-color: var(--rip-primary); color: #ffffff;
   }
   .st-key-rip-nav [data-testid="stButton"] > button[kind="primary"] p { color: #ffffff; font-weight: 650; }
-  .st-key-rip-nav [data-testid="stButton"] > button p { font-size: 0.86rem; }
+  .st-key-rip-nav [data-testid="stButton"] > button p { font-size: 0.82rem; line-height: 1.25; }
 
   /* -- focus and icons ----------------------------------------------------- */
   a:focus-visible, button:focus-visible, input:focus-visible,

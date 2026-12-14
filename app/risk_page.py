@@ -61,10 +61,11 @@ def render() -> None:
                 "highest priority": (
                     "not scored" if item["top_priority"] is None else round(item["top_priority"], 1)
                 ),
-                f"records at or above {risk.PRIORITY_THRESHOLD:.0f}": item["at_or_above"],
-                "open alerts": item["open_alerts"],
-                "records": item["records"],
-                "unscored": item["unscored"],
+                f"at or above {risk.PRIORITY_THRESHOLD:.0f}": item["at_or_above"],
+                "alerts": item["open_alerts"],
+                # Records and how many of them carry no score, in one column: they are the same
+                # fact counted two ways, and the table has to fit a laptop without clipping.
+                "records (unscored)": f'{item["records"]} ({item["unscored"]})',
                 "length (m)": "no geometry" if item["length_m"] is None else round(item["length_m"]),
                 "placed (span m)": (
                     f'{item["placed"]}, {round(item["span_m"])} m'
