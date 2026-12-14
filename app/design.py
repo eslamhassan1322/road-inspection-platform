@@ -148,6 +148,8 @@ CSS = Template("""
      one yellow edge marker. Both are quiet enough to sit behind a page title. */
   .rip-hero {
       position: relative;
+      box-sizing: border-box;
+      max-width: 100%;
       background:
         repeating-linear-gradient(90deg, var(--rip-marking) 0 26px, transparent 26px 52px)
           0 calc(100% - 13px) / 100% 3px no-repeat,

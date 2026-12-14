@@ -552,8 +552,12 @@ def result_record(result: dict) -> dict:
     }
 
 
-def render_result(result: dict) -> None:
-    """Show one inspection result: images, severity, table, downloads."""
+def render_result(result: dict, source_image=None, run_conf: float | None = None) -> None:
+    """Show one inspection result: images, severity, table, downloads.
+
+    ``source_image`` and ``run_conf`` are only used for the view slider: the record is already
+    saved, so filtering its stored boxes changes what is drawn and never what is stored.
+    """
     assessment = result["assessment"]
     st.markdown(f"### Inspection {result['report_reference']} saved to history")
     muted(
@@ -573,13 +577,43 @@ def render_result(result: dict) -> None:
     else:
         st.caption("Position: " + fix)
 
+    # A view over the boxes this record already holds. Nothing is re-run, and the saved record
+    # keeps every detection it was saved with; the slider only decides what is drawn.
+    shown_detections = result["detections"]
+    shown_image = result["annotated_image"]
+    view_note = None
+
     left, right = st.columns([1.35, 1])
     with left:
-        st.image(
-            result["annotated_image"],
-            caption=result["alt_text"],
-            width="stretch",
-        )
+        if source_image is not None and run_conf is not None and result["detections"]:
+            shown = st.slider(
+                tr("Detections shown at or above"),
+                min_value=0.05,
+                max_value=0.95,
+                value=float(round(run_conf, 2)),
+                step=0.05,
+                key="result-view-conf",
+                help="Filters the boxes already stored with this record. Nothing is re-analysed and the record does not change.",
+            )
+            if abs(float(shown) - float(run_conf)) > 1e-9:
+                shown_detections = [
+                    item for item in result["detections"] if float(item["confidence"]) >= float(shown)
+                ]
+                shown_image = visualise.draw_detections(source_image, shown_detections)
+                view_note = (
+                    f"Showing detections at {float(shown):.2f} or above; stored at {float(run_conf):.2f}. "
+                    f"{len(shown_detections)} of {len(result['detections'])} drawn. "
+                    f"The saved record still holds all {len(result['detections'])}."
+                )
+        if view_note and source_image is not None:
+            # The stored alt text describes what was saved; this describes what is drawn now, so
+            # the caption and the picture cannot disagree.
+            caption = visualise.describe_image(shown_detections, source_image.width, source_image.height)
+        else:
+            caption = result["alt_text"]
+        st.image(shown_image, caption=caption, width="stretch")
+        if view_note:
+            st.caption(view_note)
         muted("Alt text, identical to the description above the table: " + result["alt_text"])
     with right:
         severity_badge(assessment.level, assessment.score)
@@ -609,12 +643,12 @@ def render_result(result: dict) -> None:
     band_banner(_bands)
     _quality_ok = (result.get("quality") or {}).get("ok")
     table = detections_to_dataframe(
-        result["detections"],
+        shown_detections,
         thresholds=_bands,
         quality_status="usable" if _quality_ok else "flagged",
     )
     render_detections_table(
-        result["detections"],
+        shown_detections,
         thresholds=_bands,
         quality_status="usable" if _quality_ok else "flagged",
     )
@@ -622,7 +656,7 @@ def render_result(result: dict) -> None:
         st.info("The model found no damage above the confidence threshold in this frame.")
 
     # Legend as text, so the classes present are readable without colour.
-    legend = visualise.legend_rows_from_dicts(result["detections"])
+    legend = visualise.legend_rows_from_dicts(shown_detections)
     if legend:
         st.markdown(
             "Classes present: "
@@ -1123,12 +1157,17 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
             st.error(f"The inspection failed: {exc}")
         else:
             st.session_state["last_result"] = result
+            st.session_state["last_source_image"] = image
             stage.update(label=f"Inspection complete: {result['report_reference']}", state="complete", expanded=False)
             st.toast(f"Saved to history as {result['report_reference']}")
 
     if st.session_state.get("last_result"):
         st.divider()
-        render_result(st.session_state["last_result"])
+        render_result(
+            st.session_state["last_result"],
+            source_image=st.session_state.get("last_source_image"),
+            run_conf=conf,
+        )
         st.divider()
         before_after_section(st.session_state["last_result"])
 
@@ -1806,15 +1845,19 @@ def page_history() -> None:
     )
     st.caption(tr(config.store_lifetime_note()))
 
-    filter_columns = st.columns(4)
-    with filter_columns[0]:
+    # Two columns rather than four: at a laptop half-window four dropdowns crush their own
+    # labels ("Damage category" wraps, the search placeholder is cut), which is what a reader
+    # on a narrow screen sees first.
+    filter_row = st.columns(2)
+    with filter_row[0]:
         severity_filter = st.selectbox("Severity", ["All"] + SEVERITY_ORDER)
-    with filter_columns[1]:
+    with filter_row[1]:
         class_filter = st.selectbox("Damage category", ["All"] + CLASS_ORDER)
-    with filter_columns[2]:
+    filter_row_2 = st.columns(2)
+    with filter_row_2[0]:
         text_filter = st.text_input("Search", placeholder="location or file name")
-    with filter_columns[3]:
-        order = st.radio("Order", ["Newest first", "Worst first"], horizontal=False)
+    with filter_row_2[1]:
+        order = st.radio("Order", ["Newest first", "Worst first"], horizontal=True)
 
     records = database.list_inspections(
         limit=500,
