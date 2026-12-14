@@ -16,6 +16,7 @@ from pathlib import Path
 
 import streamlit as st
 
+
 from eval.model_card import build
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import streamlit as st
 
+from app import styles
+
 from app import database
 from data.rdd_classes import CLASS_CODES
 
@@ -34,7 +36,15 @@ def render() -> None:
     """Pick a record and review its detections, or confirm a repair at its road."""
     records = database.list_inspections(limit=200)
     if not records:
-        st.info("No inspections recorded yet, so there is nothing to review.")
+        st.markdown(
+            styles.empty_state_html(
+                "Nothing to review yet",
+                "This queue holds detections that need a person: a low confidence band, a photo that failed the "
+                "quality gate, or a class the model cannot support.",
+                "Analyse an image from New inspection and its detections arrive here.",
+            ),
+            unsafe_allow_html=True,
+        )
         return
 
     st.text_input(

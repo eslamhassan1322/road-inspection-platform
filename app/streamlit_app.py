@@ -103,16 +103,21 @@ CLASS_ORDER = ["D00", "D10", "D20", "D40"]
 # small helpers
 # ---------------------------------------------------------------------------
 
-def page_header(title: str, subtitle: str) -> None:
-    """The coloured band at the top of every page.
+def page_header(title: str, subtitle: str, status: str | None = None) -> None:
+    """The band at the top of every page: its name, its purpose, and a status line where one helps.
 
-    The title and subtitle are translated here rather than at every call site, so
-    a page cannot forget its own heading.
+    The title and subtitle are translated here rather than at every call site, so a page
+    cannot forget its own heading, and every page gets the same header from the design system.
     """
     st.markdown(
-        f'<div class="rip-hero"><h1>{tr(title)}</h1><p>{tr(subtitle)}</p></div>',
+        styles.page_header_html(tr(title), tr(subtitle), status),
         unsafe_allow_html=True,
     )
+
+
+def empty_state(title: str, body: str, hint: str | None = None) -> None:
+    """What a page says when it has nothing to show yet: what it is for and what to do first."""
+    st.markdown(styles.empty_state_html(title, body, hint), unsafe_allow_html=True)
 
 
 def severity_badge(level: str, score: float | None = None) -> None:
@@ -828,9 +833,12 @@ def page_analytics() -> None:
 
 def page_dashboard(detector: DamageDetector, status: dict) -> None:
     """Counts and charts, all computed from the inspection table."""
-    page_header("Dashboard", "Every figure on this page is computed from the stored inspection records.")
-
     summary = database.summary()
+    page_header(
+        "Dashboard",
+        "Every figure on this page is computed from the stored inspection records.",
+        status=f'{summary["inspections"]} record(s), {summary["detections"]} defect(s)',
+    )
     columns = st.columns(4)
     columns[0].metric("Inspections", summary["inspections"], help="Analysed images and video frames saved in the database.")
     columns[1].metric("Detected defects", summary["detections"], help="Total boxes stored across all inspections.")
@@ -838,9 +846,11 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
     columns[3].metric("Average severity score", f'{summary["avg_severity"]:.1f}/100', help="Mean of the stored severity scores.")
 
     if summary["inspections"] == 0:
-        st.info(
-            "There are no inspections yet, so the charts are empty rather than filled with example data. "
-            "Open **New inspection** to analyse an image, or run the smoke test described in the README."
+        empty_state(
+            "No inspections yet",
+            "The charts stay empty rather than being filled with example data: every figure on this page is computed "
+            "from records that exist.",
+            "Start with New inspection to analyse a road image, or run `python -m app.demo_seed` for a demonstration set.",
         )
     else:
         left, right = st.columns(2)
@@ -858,7 +868,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                         for row in summary["per_class"]
                     ]
                 )
-                st.bar_chart(frame, x="Category", y="Detections", height=260)
+                st.bar_chart(frame, x="Category", y="Detections", height=260, color=styles.ACCENT)
                 with st.expander(tr("View this chart as a table")):
                     st.dataframe(frame, hide_index=True, width="stretch")
             else:
@@ -871,7 +881,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                 for level in SEVERITY_ORDER
             ]
             severity_frame = pd.DataFrame(severity_rows)
-            st.bar_chart(severity_frame, x="Severity", y="Inspections", height=260)
+            st.bar_chart(severity_frame, x="Severity", y="Inspections", height=260, color=styles.ACCENT)
             with st.expander(tr("View this chart as a table")):
                 st.dataframe(severity_frame, hide_index=True, width="stretch")
 
@@ -880,7 +890,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
             day_frame = pd.DataFrame(summary["per_day"]).rename(
                 columns={"day": "Date", "inspections": "Inspections", "detections": "Detections"}
             )
-            st.line_chart(day_frame, x="Date", y="Inspections", height=240)
+            st.line_chart(day_frame, x="Date", y="Inspections", height=240, color=styles.ACCENT)
             with st.expander(tr("View this chart as a table")):
                 st.dataframe(day_frame, hide_index=True, width="stretch")
 
@@ -1763,7 +1773,11 @@ def seeded_banner(records: list[dict], noun: str = "record") -> None:
 
 def page_history() -> None:
     """Search, filter, open and delete stored inspections."""
-    page_header("Inspection history", "Every stored record, searchable and filterable. The history survives restarts.")
+    page_header(
+        "Inspection history",
+        "Every stored record, searchable and filterable. The history survives restarts.",
+        status=f'{database.summary()["inspections"]} record(s) stored',
+    )
 
     filter_columns = st.columns(4)
     with filter_columns[0]:
@@ -1784,7 +1798,11 @@ def page_history() -> None:
     )
 
     if not records:
-        st.info("No inspections match these filters.")
+        empty_state(
+            "No records match these filters",
+            "The filters are applied to every stored inspection, and none of them match right now.",
+            "Clear the search box or set Severity and Damage category back to All.",
+        )
         return
 
     st.dataframe(
@@ -1903,7 +1921,12 @@ def page_reports() -> None:
 
     records = database.list_inspections(limit=1000)
     if not records:
-        st.info("There is nothing to export yet. Analyse an image first.")
+        empty_state(
+            "Nothing to export yet",
+            "Every export is built from stored records, so an empty database produces an empty file rather than a "
+            "demonstration one.",
+            "Analyse an image from New inspection, then come back to download it.",
+        )
         return
 
     st.markdown(f"**{len(records)} record(s)** are available.")
@@ -2232,11 +2255,59 @@ def identity_panel() -> dict:
     return identity
 
 
+NAV_GROUPS = (
+    ("Inspect", ("New inspection", "Camera snapshot", "Survey mode", "Video (optional)",
+                 "Labelling (Egyptian set)", "Live camera (optional)")),
+    ("Roads", ("Dashboard", "Map and location", "Road condition index", "Road trends", "Roads and segments")),
+    ("Defects and risk", ("Defect register", "Review", "Risk alerts", "Risk ranking")),
+    ("Records and analysis", ("Analytics", "History", "Reports")),
+    ("Settings", ("Threshold trade-off", "Model card", "Backup and sync")),
+    ("Help", ("About",)),
+)
+
+
+def navigation(identity: dict) -> str:
+    """The grouped navigation, and the page it lands on.
+
+    A button per page rather than a single list, so each group can carry its own label and the
+    current page can be shown as current. The permission filter is applied here and enforced
+    again in main(): a navigation list is a convenience, not an access control.
+    """
+    available = [page for _label, pages in NAV_GROUPS for page in pages]
+    if not LIVE_CAMERA_ENABLED:
+        available = [page for page in available if page != "Live camera (optional)"]
+    if not LABELLING_PAGE_ENABLED:
+        available = [page for page in available if page != "Labelling (Egyptian set)"]
+    allowed = set(auth.allowed_pages(available, identity))
+    current = st.session_state.get("rip_page")
+    if current not in allowed:
+        current = next((page for page in available if page in allowed), "About")
+        st.session_state["rip_page"] = current
+    with st.container(key="rip-nav"):
+        for label, pages in NAV_GROUPS:
+            offered = [page for page in pages if page in allowed]
+            if not offered:
+                continue
+            st.markdown(styles.nav_label_html(label), unsafe_allow_html=True)
+            for page in offered:
+                if st.button(
+                    tr(page),
+                    key=f"nav-{page}",
+                    type="primary" if page == current else "secondary",
+                    width="stretch",
+                ):
+                    st.session_state["rip_page"] = page
+                    st.rerun()
+    return st.session_state["rip_page"]
+
+
 def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
     """Navigation, model settings and a short privacy note."""
     with st.sidebar:
-        st.markdown(f'### 🛣️ {tr("Road Inspection")}')
-        muted(tr("Final-year project demo"))
+        st.markdown(
+            styles.brand_html(tr("Road Inspection"), tr("Road damage inspection and maintenance triage")),
+            unsafe_allow_html=True,
+        )
         language = st.selectbox(
             tr("Language"),
             list(i18n.LANGUAGES),
@@ -2248,47 +2319,11 @@ def sidebar() -> tuple[str, DamageDetector, dict, float, float]:
 
         identity = identity_panel()
 
-        pages = [
-            "Dashboard",
-            "Analytics",
-            "New inspection",
-            "Camera snapshot",
-            "Video (optional)",
-            "History",
-            "Reports",
-            "About",
-        ]
-        pages.insert(1, "Map and location")
-        pages.insert(2, "Road condition index")
-        pages.insert(3, "Road trends")
-        pages.insert(4, "Roads and segments")
-        pages.insert(5, "Review")
-        pages.insert(6, "Risk alerts")
-        pages.insert(pages.index("Risk alerts") + 1, "Risk ranking")
-        pages.insert(3, "Survey mode")
-        if LIVE_CAMERA_ENABLED:
-            pages.insert(4, "Live camera (optional)")
-        if LABELLING_PAGE_ENABLED:
-            pages.insert(3, "Labelling (Egyptian set)")
-        pages.insert(len(pages) - 1, "Threshold trade-off")
-        pages.insert(len(pages) - 1, "Model card")
-        pages.insert(len(pages) - 1, "Backup and sync")
-        pages.insert(7, "Defect register")
-        # Only the pages this identity may open are offered. The gate is enforced again in
-        # main(), because a navigation list is a convenience and not an access control.
-        pages = auth.allowed_pages(pages, identity)
-        if not pages:
-            st.error("This account has no permission for any page. Ask an administrator to give it a role.")
-            pages = ["About"]
-        page = st.radio(
-            "Navigate",
-            pages,
-            format_func=tr,
-            label_visibility="collapsed",
-        )
+        page = navigation(identity)
 
         st.divider()
-        st.markdown("#### " + tr("Model"))
+        st.markdown("#### " + tr("Model and detection settings"))
+        st.caption(tr("What the detector loads, and how it decides what counts as a detection."))
         weights_override = st.text_input(
             tr("Weights path"),
             value="",

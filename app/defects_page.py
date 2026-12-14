@@ -17,7 +17,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app import database, defects, geo
+from app import database, defects, geo, styles, ui
 from app.inference import class_description
 
 STATUS_ORDER = list(defects.STATUSES)
@@ -362,16 +362,26 @@ def _manual_link() -> None:
 
 
 def render() -> None:
-    st.subheader("Defect register")
-    st.caption(
-        "One row per defect, not per location text. A defect carries the coordinate of its first sighting, every "
-        "inspection that recorded it, and a status history that is appended and never rewritten."
-    )
+    ui.header(st, "Defect register", "One row per defect, not per location text: what was found, whether it is the same defect, and what happened to it.")
+
     st.caption(
         "The register adds at most one defect per class per inspection. Two potholes of the same class in a single "
         "frame therefore become one defect with one visit, not two defects: the record holds one coordinate for the "
         "inspection, so the register has no way to tell the two apart."
     )
+    counts = database.defect_counts()
+    if not any(counts.values()):
+        st.markdown(
+            styles.empty_state_html(
+                "No defects registered yet",
+                "The register fills itself as inspections are saved: each new record is matched against the defects "
+                "already known, and what cannot be matched on the recorded accuracies waits here for a person.",
+                "Analyse a road image from New inspection, or run `python -m app.demo_seed` for a demonstration set.",
+            ),
+            unsafe_allow_html=True,
+        )
+        return
+
     _counts_row()
     st.divider()
 

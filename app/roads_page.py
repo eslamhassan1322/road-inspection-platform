@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import database, geo, progress, severity
+from app import database, geo, progress, severity, styles
 
 
 def _between_passes_section(segments: list[dict]) -> None:
@@ -265,7 +265,14 @@ def render() -> None:
     )
     segments = database.list_segments() if hasattr(database, "list_segments") else []
     if not segments:
-        st.info("No segment yet. Add a road and a segment above.")
+        st.markdown(
+            styles.empty_state_html(
+                "No segment yet",
+                "A segment is the stretch of road an inspector walks, and it is what a pass is measured against.",
+                "Add a road and a segment in the section above.",
+            ),
+            unsafe_allow_html=True,
+        )
     else:
         labels = {
             row["id"]: f'{row["road_name"]} - {row["label"]}'

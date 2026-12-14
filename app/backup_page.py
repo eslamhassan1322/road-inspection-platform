@@ -24,7 +24,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from app import backup, database, defects, privacy, sync, sync_report
+from app import backup, database, defects, privacy, sync, sync_report, ui
 
 # How many copies the page lists before putting the rest behind an expander. A migration
 # can leave a run of identical copies, and a table of them hides the one being looked for.
@@ -55,7 +55,8 @@ def _database_facts(db_path: Path) -> dict:
 
 
 def render() -> None:
-    st.subheader("Backup, restore and sync")
+    ui.header(st, "Backup and sync", "Copies of the database, and what moves between machines.")
+
     st.caption(
         "The records are the only thing in this project that cannot be rebuilt from code. "
         "A copy is taken with SQLite's own backup API, so it is consistent even while the "

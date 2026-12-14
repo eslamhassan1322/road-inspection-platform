@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
+from app import styles
 from app import risk, seeded
 
 # The ranking numbers are long enough that the reason has to be short in a table cell, but
@@ -40,7 +41,15 @@ def render() -> None:
 
     ranking = risk.ranked_segments()
     if not ranking:
-        st.info("No segment exists yet. A ranking needs at least one segment on the Roads and segments page.")
+        st.markdown(
+            styles.empty_state_html(
+                "Nothing to rank yet",
+                "The ranking is built from segments, and a segment needs a road. Nothing is invented to fill the "
+                "table.",
+                "Add a road and a segment on Roads and segments, then analyse an image against it.",
+            ),
+            unsafe_allow_html=True,
+        )
         return
 
     st.markdown("##### Segments, worst first")
