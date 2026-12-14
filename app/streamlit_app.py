@@ -614,7 +614,8 @@ def render_result(result: dict, source_image=None, run_conf: float | None = None
         st.image(shown_image, caption=caption, width="stretch")
         if view_note:
             st.caption(view_note)
-        muted("Alt text, identical to the description above the table: " + result["alt_text"])
+        else:
+            muted("Alt text, identical to the description above the table: " + result["alt_text"])
     with right:
         severity_badge(assessment.level, assessment.score)
         priority_info = result["priority"]
