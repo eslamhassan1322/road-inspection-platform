@@ -49,6 +49,18 @@ def _font(size: int):
         return ImageFont.load_default()
 
 
+def _field(detection, name: str):
+    """Read one field from a Detection object or from a stored detection dict.
+
+    The detector hands over Detection objects; a stored record hands over the dicts the database
+    keeps. Both carry the same fields, and the result view draws from the stored ones, so the
+    drawing code has to accept both rather than assume an attribute.
+    """
+    if isinstance(detection, dict):
+        return detection[name]
+    return getattr(detection, name)
+
+
 def draw_detections(image: Image.Image, detections, line_width: int | None = None) -> Image.Image:
     """Return a copy of ``image`` with every detection drawn on it.
 
@@ -68,8 +80,13 @@ def draw_detections(image: Image.Image, detections, line_width: int | None = Non
     font = _font(font_size)
 
     for detection in detections:
-        colour = CLASS_COLOURS.get(detection.class_code, FALLBACK_COLOUR)
-        box = [detection.x1, detection.y1, detection.x2, detection.y2]
+        colour = CLASS_COLOURS.get(_field(detection, "class_code"), FALLBACK_COLOUR)
+        box = [
+            _field(detection, "x1"),
+            _field(detection, "y1"),
+            _field(detection, "x2"),
+            _field(detection, "y2"),
+        ]
 
         # A white outline under the coloured line keeps the box visible on both
         # dark asphalt and a bright sky.
@@ -77,7 +94,10 @@ def draw_detections(image: Image.Image, detections, line_width: int | None = Non
         draw.rectangle(box, outline=colour, width=line_width)
 
         # Label text: class code, plain-English name, confidence as a percentage.
-        label = f"{detection.class_code} {detection.class_name} {detection.confidence * 100:.0f}%"
+        label = (
+            f'{_field(detection, "class_code")} {_field(detection, "class_name")} '
+            f'{_field(detection, "confidence") * 100:.0f}%'
+        )
         text_box = draw.textbbox((0, 0), label, font=font)
         text_width = text_box[2] - text_box[0]
         text_height = text_box[3] - text_box[1]
@@ -85,10 +105,10 @@ def draw_detections(image: Image.Image, detections, line_width: int | None = Non
 
         # Keep the label inside the image: above the box normally, below it when
         # the box is against the top edge.
-        label_y = detection.y1 - text_height - 2 * padding
+        label_y = _field(detection, "y1") - text_height - 2 * padding
         if label_y < 0:
-            label_y = min(annotated.size[1] - text_height - 2 * padding, detection.y1)
-        label_x = max(0, min(detection.x1, annotated.size[0] - text_width - 2 * padding))
+            label_y = min(annotated.size[1] - text_height - 2 * padding, _field(detection, "y1"))
+        label_x = max(0, min(_field(detection, "x1"), annotated.size[0] - text_width - 2 * padding))
 
         draw.rectangle(
             [label_x, label_y, label_x + text_width + 2 * padding, label_y + text_height + 2 * padding],
@@ -119,18 +139,23 @@ def describe_image(detections, image_width: int, image_height: int) -> str:
 
     counts: dict[str, int] = {}
     for detection in detections:
-        counts[detection.class_code] = counts.get(detection.class_code, 0) + 1
+        code = _field(detection, "class_code")
+        counts[code] = counts.get(code, 0) + 1
 
     parts = []
     for code, count in sorted(counts.items()):
-        name = next((item.class_name for item in detections if item.class_code == code), code)
+        name = next(
+            (_field(item, "class_name") for item in detections if _field(item, "class_code") == code),
+            code,
+        )
         parts.append(f"{count} {name} ({code})")
 
-    highest = max(detections, key=lambda item: item.confidence)
+    highest = max(detections, key=lambda item: _field(item, "confidence"))
     return (
         f"Road image, {image_width} by {image_height} pixels, with {len(detections)} detection(s): "
         + ", ".join(parts)
-        + f". The most confident detection is {highest.class_name} at {highest.confidence * 100:.0f} percent."
+        + f". The most confident detection is {_field(highest, 'class_name')} "
+        f"at {_field(highest, 'confidence') * 100:.0f} percent."
     )
 
 
