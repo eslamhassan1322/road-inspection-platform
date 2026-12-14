@@ -210,6 +210,7 @@ def render_detections_table(
     detections: list[dict],
     thresholds: dict | None = None,
     quality_status: str | None = None,
+    empty_message: str | None = None,
 ) -> None:
     """Draw the detection table so that it never clips, at any window width.
 
@@ -221,7 +222,9 @@ def render_detections_table(
     """
     frame = detections_to_dataframe(detections, thresholds=thresholds, quality_status=quality_status)
     if frame.empty:
-        st.info("This record has no detections stored.")
+        # The caller knows why the list is empty: a record with nothing stored and a record whose
+        # boxes are filtered out by the slider are not the same statement.
+        st.info(empty_message or "This record has no detections stored.")
         return
     head = "".join(f"<th>{escape(str(column))}</th>" for column in frame.columns)
     body = "".join(
@@ -672,6 +675,12 @@ def render_result(result: dict, source_image=None, run_conf: float | None = None
         shown_detections,
         thresholds=_bands,
         quality_status="usable" if _quality_ok else "flagged",
+        empty_message=(
+            f"No detection is at or above the slider. The record still stores "
+            f"{len(result['detections'])} detection(s)."
+            if view_note
+            else None
+        ),
     )
     if table.empty:
         st.info("The model found no damage above the confidence threshold in this frame.")
@@ -695,6 +704,8 @@ def render_result(result: dict, source_image=None, run_conf: float | None = None
         )
 
     st.markdown("#### " + tr("Download"))
+    if view_note:
+        muted("These files carry the stored record, not the filtered view.")
     record = result_record(result)
     columns = st.columns(3)
     with columns[0]:
