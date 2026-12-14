@@ -582,28 +582,37 @@ def render_result(result: dict, source_image=None, run_conf: float | None = None
     shown_detections = result["detections"]
     shown_image = result["annotated_image"]
     view_note = None
+    view_key = "result-view-conf"
+    shown = float(run_conf) if run_conf is not None else None
+    if view_key not in st.session_state and run_conf is not None:
+        st.session_state[view_key] = float(round(run_conf, 2))
 
     left, right = st.columns([1.35, 1])
     with left:
         if source_image is not None and run_conf is not None and result["detections"]:
-            shown = st.slider(
-                tr("Detections shown at or above"),
-                min_value=0.05,
-                max_value=0.95,
-                value=float(round(run_conf, 2)),
-                step=0.05,
-                key="result-view-conf",
-                help="Filters the boxes already stored with this record. Nothing is re-analysed and the record does not change.",
+            # One value, read once: the widget's own state drives the drawing, the caption and the
+            # column on the right, so two thresholds can never appear on the same screen.
+            shown = float(
+                st.slider(
+                    tr("Detections shown at or above"),
+                    min_value=0.05,
+                    max_value=0.95,
+                    step=0.05,
+                    key=view_key,
+                    help="Filters the boxes already stored with this record. Nothing is re-analysed and the record does not change.",
+                )
             )
             if abs(float(shown) - float(run_conf)) > 1e-9:
                 shown_detections = [
                     item for item in result["detections"] if float(item["confidence"]) >= float(shown)
                 ]
                 shown_image = visualise.draw_detections(source_image, shown_detections)
+                # The slider's own handle is the only threshold printed on this screen: repeating it
+                # here is what put two different numbers one line apart when the widget and the
+                # caption disagreed by a render. Counts cannot disagree.
                 view_note = (
-                    f"Showing detections at {float(shown):.2f} or above; stored at {float(run_conf):.2f}. "
-                    f"{len(shown_detections)} of {len(result['detections'])} drawn. "
-                    f"The saved record still holds all {len(result['detections'])}."
+                    f"Filtered view: {len(shown_detections)} of {len(result['detections'])} detection(s) "
+                    "drawn, those at or above the slider. The saved record is unchanged."
                 )
         if view_note and source_image is not None:
             # The stored alt text describes what was saved; this describes what is drawn now, so
@@ -617,6 +626,17 @@ def render_result(result: dict, source_image=None, run_conf: float | None = None
         else:
             muted("Alt text, identical to the description above the table: " + result["alt_text"])
     with right:
+        stored_count = len(result["detections"])
+        if view_note:
+            st.caption(
+                f"Stored assessment: {stored_count} detection(s) saved at {float(run_conf):.2f} confidence. "
+                f"Shown now: {len(shown_detections)}. The assessment below describes the stored record, "
+                "which the slider does not change."
+            )
+        elif run_conf is not None:
+            st.caption(
+                f"Stored assessment: {stored_count} detection(s) saved at {float(run_conf):.2f} confidence."
+            )
         severity_badge(assessment.level, assessment.score)
         priority_info = result["priority"]
         st.markdown(
@@ -1159,6 +1179,7 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
         else:
             st.session_state["last_result"] = result
             st.session_state["last_source_image"] = image
+            st.session_state["result-view-conf"] = float(round(conf, 2))
             stage.update(label=f"Inspection complete: {result['report_reference']}", state="complete", expanded=False)
             st.toast(f"Saved to history as {result['report_reference']}")
 

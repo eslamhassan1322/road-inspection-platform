@@ -151,8 +151,10 @@ CSS = Template("""
       box-sizing: border-box;
       max-width: 100%;
       background:
+        /* A fixed 52px tile repeated across, not a gradient stretched to 100%: stretching is what
+           turned the dashes into uneven lengths at a narrow width. */
         repeating-linear-gradient(90deg, var(--rip-marking) 0 26px, transparent 26px 52px)
-          0 calc(100% - 13px) / 100% 3px no-repeat,
+          0 calc(100% - 13px) / 52px 4px repeat-x,
         linear-gradient(135deg, var(--rip-asphalt) 0%, var(--rip-asphalt-soft) 100%);
       color: #ffffff;
       /* Extra room at the bottom so the status chip clears the lane line instead of resting on it. */
