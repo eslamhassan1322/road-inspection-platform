@@ -25,7 +25,7 @@ from string import Template
 
 # Which revision of the design system a running deployment actually loaded. Shown in the
 # sidebar so a stale deployment can be told apart from a current one by looking at a screenshot.
-DESIGN_VERSION = "2026.12.14-r1"
+DESIGN_VERSION = "2026.12.14-r2"
 
 # -- tokens -----------------------------------------------------------------
 # Colour. Ink for text, muted for secondary text, line for borders, canvas for the page
@@ -153,7 +153,8 @@ CSS = Template("""
           0 calc(100% - 13px) / 100% 3px no-repeat,
         linear-gradient(135deg, var(--rip-asphalt) 0%, var(--rip-asphalt-soft) 100%);
       color: #ffffff;
-      padding: var(--rip-space-5) var(--rip-space-5) calc(var(--rip-space-5) + 6px);
+      /* Extra room at the bottom so the status chip clears the lane line instead of resting on it. */
+      padding: var(--rip-space-5) var(--rip-space-5) calc(var(--rip-space-5) + 20px);
       border-radius: var(--rip-radius-lg);
       border-left: 5px solid var(--rip-road-yellow);
       margin-bottom: var(--rip-space-4);

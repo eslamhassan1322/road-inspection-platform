@@ -831,6 +831,25 @@ def page_analytics() -> None:
 # page: dashboard
 # ---------------------------------------------------------------------------
 
+def interactive_chart(frame, x: str, y: str, kind: str = "bar", height: int = 260, x_type: str = "N"):
+    """A chart the reader can zoom and pan.
+
+    Streamlit's built-in charts are a still picture: no zoom, no pan, no reading a value off a
+    crowded axis. Altair ships with Streamlit, so this adds no dependency, and ``interactive()``
+    gives the mouse wheel zoom and drag-to-pan that a committee will reach for.
+    """
+    import altair as alt
+
+    chart = alt.Chart(frame).encode(
+        x=alt.X(f"{x}:{x_type}", sort=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y(f"{y}:Q"),
+        tooltip=list(frame.columns),
+        color=alt.value(styles.ACCENT),
+    )
+    marked = chart.mark_line(point=True) if kind == "line" else chart.mark_bar()
+    return marked.properties(height=height).interactive()
+
+
 def page_dashboard(detector: DamageDetector, status: dict) -> None:
     """Counts and charts, all computed from the inspection table."""
     summary = database.summary()
@@ -868,7 +887,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                         for row in summary["per_class"]
                     ]
                 )
-                st.bar_chart(frame, x="Category", y="Detections", height=260, color=styles.ACCENT)
+                st.altair_chart(interactive_chart(frame, "Category", "Detections"), width="stretch")
                 with st.expander(tr("View this chart as a table")):
                     st.dataframe(frame, hide_index=True, width="stretch")
             else:
@@ -881,7 +900,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
                 for level in SEVERITY_ORDER
             ]
             severity_frame = pd.DataFrame(severity_rows)
-            st.bar_chart(severity_frame, x="Severity", y="Inspections", height=260, color=styles.ACCENT)
+            st.altair_chart(interactive_chart(severity_frame, "Severity", "Inspections"), width="stretch")
             with st.expander(tr("View this chart as a table")):
                 st.dataframe(severity_frame, hide_index=True, width="stretch")
 
@@ -890,7 +909,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
             day_frame = pd.DataFrame(summary["per_day"]).rename(
                 columns={"day": "Date", "inspections": "Inspections", "detections": "Detections"}
             )
-            st.line_chart(day_frame, x="Date", y="Inspections", height=240, color=styles.ACCENT)
+            st.altair_chart(interactive_chart(day_frame, "Date", "Inspections", kind="line", height=240, x_type="O"), width="stretch")
             with st.expander(tr("View this chart as a table")):
                 st.dataframe(day_frame, hide_index=True, width="stretch")
 
@@ -1084,21 +1103,28 @@ def page_inspect(detector: DamageDetector, status: dict, conf: float, iou: float
     )
 
     if clicked and image is not None:
-        with st.spinner("Running the detector..."):
-            try:
-                result = run_inspection(
-                    image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
-                    latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
-                    segment_id=segment_id, quality_report=quality_report, blur_faces=blur_faces,
-                    gps_accuracy_m=gps_accuracy, gps_fixed_at=gps_fixed_at,
-                    created_by=auth.current_identity()["display_name"],
-                )
-            except ModelUnavailable as exc:
-                st.error(f"Inference could not run: {exc}")
-            except Exception as exc:  # noqa: BLE001 - shown to the user, not swallowed
-                st.error(f"The inspection failed: {exc}")
-            else:
-                st.session_state["last_result"] = result
+        # A running inspection used to leave the page looking frozen. The stage is drawn before
+        # the call, so the reader sees what is happening while the detector works.
+        stage = st.status("Running the inspection", expanded=True)
+        stage.write("Detecting damage, scoring severity and writing the record. The page updates when it finishes.")
+        try:
+            result = run_inspection(
+                image, uploaded.name, location, keep_image, detector, conf, iou, road_type=road_type,
+                latitude=latitude, longitude=longitude, gps_source=gps_source, district=district,
+                segment_id=segment_id, quality_report=quality_report, blur_faces=blur_faces,
+                gps_accuracy_m=gps_accuracy, gps_fixed_at=gps_fixed_at,
+                created_by=auth.current_identity()["display_name"],
+            )
+        except ModelUnavailable as exc:
+            stage.update(label="Inference could not run", state="error", expanded=True)
+            st.error(f"Inference could not run: {exc}")
+        except Exception as exc:  # noqa: BLE001 - shown to the user, not swallowed
+            stage.update(label="The inspection failed", state="error", expanded=True)
+            st.error(f"The inspection failed: {exc}")
+        else:
+            st.session_state["last_result"] = result
+            stage.update(label=f"Inspection complete: {result['report_reference']}", state="complete", expanded=False)
+            st.toast(f"Saved to history as {result['report_reference']}")
 
     if st.session_state.get("last_result"):
         st.divider()
