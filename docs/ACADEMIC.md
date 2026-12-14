@@ -121,7 +121,7 @@ Ten responsibilities, ten places:
 | Severity assessment | `app/severity.py` |
 | Database management | `app/database.py` |
 | Backend | `app/config.py`, `app/camera.py` |
-| Frontend | `app/streamlit_app.py`, `app/styles.py`, `app/visualise.py` |
+| Frontend | `app/streamlit_app.py`, `app/design.py`, `app/visualise.py` |
 | Reporting | `app/reports.py` |
 
 Data flows one way: raw XML to YOLO labels to a trained checkpoint to detections

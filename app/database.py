@@ -1,9 +1,13 @@
 """SQLite storage for inspection records.
 
-Why a database at all: the specification asks for an inspection history that
-survives restarting the application, and for dashboard numbers that come from
-stored records rather than from whatever happens to be on screen. A list in
-memory cannot do either.
+Why a database at all: the specification asks for an inspection history and for
+dashboard numbers that come from stored records rather than from whatever
+happens to be on screen. A list in memory cannot do either.
+
+How long the records live: the file survives a restart of a local install. A
+hosted deployment with an ephemeral filesystem rebuilds it when the app restarts
+or wakes, which is why the History and Backup pages state that lifetime instead
+of promising persistence everywhere (see ``config.store_lifetime_note``).
 
 Why SQLite: it is in the Python standard library, it is one file, and it needs
 no server to install or keep running. For a single-user demonstration

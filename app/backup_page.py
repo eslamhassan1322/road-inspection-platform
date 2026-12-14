@@ -29,6 +29,7 @@ from app import backup, database, defects, privacy, sync, sync_report, ui
 # How many copies the page lists before putting the rest behind an expander. A migration
 # can leave a run of identical copies, and a table of them hides the one being looked for.
 RECENT_COPIES = 5
+from app import config
 from app.config import DB_PATH
 
 
@@ -62,6 +63,7 @@ def render() -> None:
         "A copy is taken with SQLite's own backup API, so it is consistent even while the "
         "application is running, and every copy is opened and counted before it is trusted."
     )
+    st.caption(config.store_lifetime_note())
 
     db_path = Path(DB_PATH)
     facts = _database_facts(db_path)

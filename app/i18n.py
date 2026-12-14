@@ -55,8 +55,21 @@ ARABIC = {
         "ارفع صورة طريق، شغّل الكشف، واحفظ النتيجة في سجل الفحص.",
     "Capture a frame from the camera and inspect it exactly like an uploaded image.":
         "التقط صورة من الكاميرا وافحصها بنفس طريقة الصورة المرفوعة.",
-    "Every stored record, searchable and filterable. The history survives restarts.":
-        "كل السجلات المحفوظة، قابلة للبحث والتصفية. السجل يبقى بعد إعادة التشغيل.",
+    "Every stored record, searchable and filterable.":
+        "كل السجلات المحفوظة، قابلة للبحث والتصفية.",
+    "Records persist for the life of this running instance. This hosted deployment's store is "
+    "rebuilt when the app restarts or wakes, so an empty history after a quiet night is expected "
+    "rather than a fault.":
+        "السجلات تبقى طوال عمر هذه النسخة قيد التشغيل. مخزن هذه النسخة المستضافة يُعاد بناؤه عند "
+        "إعادة تشغيل التطبيق أو عودته من السكون، لذا فسجل فارغ بعد ليلة هادئة أمر متوقع وليس عطلاً.",
+    "Records persist across restarts in the SQLite file on this machine. A hosted deployment "
+    "rebuilds its store when the app restarts or wakes.":
+        "السجلات تبقى بعد إعادة التشغيل في ملف SQLite على هذا الجهاز. أما النسخة المستضافة فيُعاد "
+        "بناء مخزنها عند إعادة التشغيل أو العودة من السكون.",
+    "This deployment's store is rebuilt when the app restarts or wakes, so an empty history is expected, not a fault.":
+        "مخزن هذه النسخة يُعاد بناؤه عند إعادة تشغيل التطبيق أو عودته من السكون، لذا فالسجل الفارغ متوقع وليس عطلاً.",
+    "Records are kept in a SQLite file on this machine and survive a restart.":
+        "السجلات محفوظة في ملف SQLite على هذا الجهاز وتبقى بعد إعادة التشغيل.",
     "Download the stored records. Nothing is recalculated at export time.":
         "نزّل السجلات المحفوظة. لا يُعاد حساب أي رقم عند التصدير.",
     "What it does, what it does not do, and how to run it.":

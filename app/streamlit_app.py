@@ -849,7 +849,7 @@ def page_dashboard(detector: DamageDetector, status: dict) -> None:
         empty_state(
             "No inspections yet",
             "The charts stay empty rather than being filled with example data: every figure on this page is computed "
-            "from records that exist.",
+            "from records that exist. " + config.store_lifetime_short(),
             "Start with New inspection to analyse a road image, or run `python -m app.demo_seed` for a demonstration set.",
         )
     else:
@@ -1775,9 +1775,10 @@ def page_history() -> None:
     """Search, filter, open and delete stored inspections."""
     page_header(
         "Inspection history",
-        "Every stored record, searchable and filterable. The history survives restarts.",
+        "Every stored record, searchable and filterable.",
         status=f'{database.summary()["inspections"]} record(s) stored',
     )
+    st.caption(tr(config.store_lifetime_note()))
 
     filter_columns = st.columns(4)
     with filter_columns[0]:
@@ -1798,11 +1799,18 @@ def page_history() -> None:
     )
 
     if not records:
-        empty_state(
-            "No records match these filters",
-            "The filters are applied to every stored inspection, and none of them match right now.",
-            "Clear the search box or set Severity and Damage category back to All.",
-        )
+        if database.summary()["inspections"] == 0:
+            empty_state(
+                "No records stored in this instance yet",
+                "Nothing has been analysed since this instance started. " + config.store_lifetime_short(),
+                "Start with New inspection to analyse a road image.",
+            )
+        else:
+            empty_state(
+                "No records match these filters",
+                "The filters are applied to every stored inspection, and none of them match right now.",
+                "Clear the search box or set Severity and Damage category back to All.",
+            )
         return
 
     st.dataframe(

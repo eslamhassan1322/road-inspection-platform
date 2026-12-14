@@ -36,7 +36,14 @@ MUTED = "#3c4858"
 LINE = "#e2e8f0"
 LINE_STRONG = "#cbd5e1"
 SURFACE = "#ffffff"
-CANVAS = "#f5f7fb"
+# The page surface is asphalt-toned rather than white, and the palette below is drawn from the
+# subject: asphalt grey, road-marking white, and a warning yellow kept for severity alone.
+ASPHALT = "#232a31"
+ASPHALT_SOFT = "#333c45"
+CANVAS = "#e9ecef"
+GRAIN = "rgba(35, 42, 49, 0.045)"
+ROAD_MARKING = "#f7f7f2"
+ROAD_YELLOW = "#f2c200"
 PRIMARY = "#1f4e79"
 PRIMARY_STRONG = "#16395a"
 PRIMARY_TINT = "#eaf1f8"
@@ -77,6 +84,11 @@ CSS = Template("""
     --rip-line-strong: $LINE_STRONG;
     --rip-surface: $SURFACE;
     --rip-canvas: $CANVAS;
+    --rip-grain: $GRAIN;
+    --rip-asphalt: $ASPHALT;
+    --rip-asphalt-soft: $ASPHALT_SOFT;
+    --rip-marking: $ROAD_MARKING;
+    --rip-road-yellow: $ROAD_YELLOW;
     --rip-primary: $PRIMARY;
     --rip-primary-strong: $PRIMARY_STRONG;
     --rip-primary-tint: $PRIMARY_TINT;
@@ -103,7 +115,12 @@ CSS = Template("""
   html, body, [data-testid="stAppViewContainer"] {
       font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
       color: var(--rip-ink);
-      background: var(--rip-canvas);
+      /* Asphalt-toned surface with a grain at the threshold of visibility, so the page reads as
+         road rather than paper. Everything that carries a sentence sits on a white card: the
+         tint is never the background behind body text, which is what keeps contrast intact. */
+      background-color: var(--rip-canvas);
+      background-image: radial-gradient(var(--rip-grain) 1px, transparent 1px);
+      background-size: 7px 7px;
   }
   .block-container {
       padding-top: 1.6rem;
@@ -127,13 +144,20 @@ CSS = Template("""
   .block-container hr { margin: var(--rip-space-5) 0; border-color: var(--rip-line); }
 
   /* -- page header --------------------------------------------------------- */
+  /* The header band is a strip of asphalt: a dashed centre line inset from its bottom edge, and
+     one yellow edge marker. Both are quiet enough to sit behind a page title. */
   .rip-hero {
-      background: linear-gradient(135deg, var(--rip-primary) 0%, var(--rip-accent) 100%);
+      position: relative;
+      background:
+        repeating-linear-gradient(90deg, var(--rip-marking) 0 26px, transparent 26px 52px)
+          0 calc(100% - 13px) / 100% 3px no-repeat,
+        linear-gradient(135deg, var(--rip-asphalt) 0%, var(--rip-asphalt-soft) 100%);
       color: #ffffff;
-      padding: var(--rip-space-5) var(--rip-space-5);
+      padding: var(--rip-space-5) var(--rip-space-5) calc(var(--rip-space-5) + 6px);
       border-radius: var(--rip-radius-lg);
+      border-left: 5px solid var(--rip-road-yellow);
       margin-bottom: var(--rip-space-4);
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
   }
   .rip-hero h1 { color: #ffffff; font-size: var(--rip-type-display); margin: 0 0 var(--rip-space-1) 0; }
   .rip-hero p { color: #dbe7f3; margin: 0; font-size: var(--rip-type-body); max-width: 78ch; }
@@ -224,7 +248,7 @@ CSS = Template("""
       background: var(--rip-surface);
   }
   [data-testid="stDataFrame"] [role="columnheader"] {
-      background: #eef2f7 !important;
+      background: #e3e7ea !important;
       font-size: var(--rip-type-caption) !important;
       text-transform: uppercase; letter-spacing: 0.04em; font-weight: 650 !important;
       color: var(--rip-ink-soft) !important;
@@ -360,6 +384,11 @@ CSS = Template("""
     LINE_STRONG=LINE_STRONG,
     SURFACE=SURFACE,
     CANVAS=CANVAS,
+    GRAIN=GRAIN,
+    ASPHALT=ASPHALT,
+    ASPHALT_SOFT=ASPHALT_SOFT,
+    ROAD_MARKING=ROAD_MARKING,
+    ROAD_YELLOW=ROAD_YELLOW,
     PRIMARY=PRIMARY,
     PRIMARY_STRONG=PRIMARY_STRONG,
     PRIMARY_TINT=PRIMARY_TINT,

@@ -10,6 +10,7 @@ started from.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 # app/config.py -> app/ -> repository root
@@ -43,6 +44,39 @@ SMOKE_WEIGHTS = REPO_ROOT / "runs" / "smoke" / "smoke_run" / "weights" / "best.p
 # source code, and must not be committed.
 DATA_DIR = REPO_ROOT / "data" / "app"
 DB_PATH = DATA_DIR / "inspections.db"
+
+# Where the records actually live, and for how long. The hosted deployment mounts the repository
+# under /mount/src on a container with an ephemeral filesystem, so its SQLite store is rebuilt
+# empty whenever the app restarts or wakes from sleep. A local install keeps the file on disk.
+# The pages state this instead of claiming the history survives a restart, because on the hosted
+# deployment it does not. RIP_STORE_EPHEMERAL=1 or 0 overrides the guess if a host changes shape.
+def store_is_ephemeral() -> bool:
+    override = os.environ.get("RIP_STORE_EPHEMERAL")
+    if override is not None:
+        return override.strip().lower() in {"1", "true", "yes"}
+    return REPO_ROOT.as_posix().startswith("/mount/src")
+
+
+def store_lifetime_note() -> str:
+    """The full sentence for a page subtitle or an explanatory caption."""
+    if store_is_ephemeral():
+        return (
+            "Records persist for the life of this running instance. This hosted deployment's store is "
+            "rebuilt when the app restarts or wakes, so an empty history after a quiet night is expected "
+            "rather than a fault."
+        )
+    return (
+        "Records persist across restarts in the SQLite file on this machine. A hosted deployment "
+        "rebuilds its store when the app restarts or wakes."
+    )
+
+
+def store_lifetime_short() -> str:
+    """One line, for an empty state."""
+    if store_is_ephemeral():
+        return "This deployment's store is rebuilt when the app restarts or wakes, so an empty history is expected, not a fault."
+    return "Records are kept in a SQLite file on this machine and survive a restart."
+
 
 # Inference defaults. The confidence threshold is deliberately higher than the
 # 0.001 used for evaluation: evaluation wants to see every candidate to compute
