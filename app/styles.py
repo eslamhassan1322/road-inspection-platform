@@ -440,3 +440,5 @@ def severity_badge_html(level: str, score: float | None = None) -> str:
     css_class = {"High": "high", "Medium": "medium"}.get(level, "low")
     score_text = f" ({score:.0f}/100)" if score is not None else ""
     return f'<span class="rip-badge rip-badge-{css_class}">{level} severity{score_text}</span>'
+
+# module identity marker for deploy diagnostics
