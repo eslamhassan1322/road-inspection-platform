@@ -275,7 +275,7 @@ CSS = Template("""
       border-top: 1px solid var(--rip-line);
       padding-top: 0.35rem;
   }
-  .rip-nav-label:first-child { border-top: none; padding-top: 0; margin-top: 0.2rem; }
+  .rip-nav-label:first-child { border-top: none; padding-top: 0; margin-top: 0; }
   /* Navigation rows: quiet until hovered, filled when they are the current page. */
   .st-key-rip-nav [data-testid="stButton"] > button {
       width: 100%; background: transparent; border: 1px solid transparent;
@@ -291,12 +291,19 @@ CSS = Template("""
       max-height: calc(100vh - 430px);
       overflow-y: auto;
       overflow-x: hidden;
-      padding-right: 0.15rem;
+      /* Space above the first group label: Streamlit's blocks start a few pixels before the
+         previous one ends, and the sign-out button above was cutting through the label. */
+      padding-top: 0.9rem;
+      padding-right: 0.1rem;
       scrollbar-width: thin;
-      scrollbar-color: var(--rip-line-strong) transparent;
+      scrollbar-color: var(--rip-line-strong) #eef2f7;
+      border-top: 1px solid var(--rip-line);
   }
-  .st-key-rip-nav::-webkit-scrollbar { width: 6px; }
-  .st-key-rip-nav::-webkit-scrollbar-thumb { background: var(--rip-line-strong); border-radius: 3px; }
+  /* A track that is always drawn says "this list scrolls"; an invisible one reads as a
+     truncated list. */
+  .st-key-rip-nav::-webkit-scrollbar { width: 8px; }
+  .st-key-rip-nav::-webkit-scrollbar-track { background: #eef2f7; border-radius: 4px; }
+  .st-key-rip-nav::-webkit-scrollbar-thumb { background: var(--rip-line-strong); border-radius: 4px; }
   /* Streamlit centres a button's label; navigation rows read left, like a menu. */
   .st-key-rip-nav [data-testid="stButton"] > button > div,
   .st-key-rip-nav [data-testid="stButton"] > button p {

@@ -2050,6 +2050,10 @@ def page_about(detector: DamageDetector, status: dict) -> None:
 def page_camera(detector: DamageDetector, status: dict, conf: float, iou: float) -> None:
     """Take one photo with the webcam and run the normal inspection path."""
     page_header("Camera snapshot", "Capture a frame from the camera and inspect it exactly like an uploaded image.")
+    st.caption(
+        "Press Take Photo to capture a frame; nothing is analysed until you do, and the frame is held in memory "
+        "rather than uploaded."
+    )
 
     if not status["available"]:
         notice(
